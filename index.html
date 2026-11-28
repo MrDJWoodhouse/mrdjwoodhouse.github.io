@@ -10,15 +10,12 @@
   <body>
     <div class="app-shell">
       <header class="topbar">
-        <div class="brand-group">
-          <a class="brand" href="#" aria-label="Plotwise home">
-            <span class="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 32 32"><path d="M7 25V14m9 11V8m9 17V12M4 25h24M7 14l4-4 4 4m0-6 4-4 4 4m0 4 4-4" /></svg>
-            </span>
-            <span>plotwise</span>
-          </a>
-          <span class="version-id" id="versionId" title="Version ID in UTC">v2026.11.28-171936Z</span>
-        </div>
+        <a class="brand" href="#" aria-label="Plotwise home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32"><path d="M7 25V14m9 11V8m9 17V12M4 25h24M7 14l4-4 4 4m0-6 4-4 4 4m0 4 4-4" /></svg>
+          </span>
+          <span>plotwise</span>
+        </a>
         <div class="topbar-center">
           <span class="plan-indicator"><span class="status-dot" id="saveStatusDot"></span><span id="saveStatusText">All changes saved</span></span>
         </div>
@@ -213,7 +210,11 @@
               </div>
             </div>
           </div>
-          <div class="statusbar"><span><span class="status-dot"></span><span id="saveMessage">Plan saved in this browser</span></span><span id="coordinates">Select an item to see its position</span></div>
+          <div class="statusbar">
+            <span><span class="status-dot"></span><span id="saveMessage">Plan saved in this browser</span></span>
+            <span id="coordinates">Select an item to see its position</span>
+            <span class="version-id" id="versionId" title="Version ID in UTC">v2026.11.28-171936Z</span>
+          </div>
         </section>
 
         <aside class="sidebar sidebar-right" aria-label="Selected item details">

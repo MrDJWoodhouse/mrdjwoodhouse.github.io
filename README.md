@@ -17,7 +17,7 @@ npm start
 Then open <http://localhost:8000>.
 
 The server script uses Python's built-in HTTP server; it does not install project dependencies.
-The header displays a UTC date/time version ID. Use the `update-plotwise-version` skill to refresh it.
+The plan status bar displays a subtle UTC date/time version ID. Use the `update-plotwise-version` skill to refresh it.
 
 ## Using the planner
 
