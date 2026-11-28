@@ -665,7 +665,7 @@
       attributes.role = "button";
       attributes.tabindex = "0";
       attributes["aria-label"] = `Edit edge ${target.index + 1}: ${measurement.text}`;
-      attributes.title = "Click to edit this edge's length and angle";
+      attributes.title = "In Select mode, click to edit this edge's length and angle";
     }
     const label = svgElement("g", attributes);
     label.append(svgElement("rect", {
@@ -679,6 +679,17 @@
     text.style.fontSize = `${12 / screenScale}px`;
     text.textContent = measurement.text;
     label.append(text);
+    if (target) {
+      label.addEventListener("pointerdown", (event) => {
+        if (activeTool === "select") event.stopPropagation();
+      });
+      label.addEventListener("click", (event) => {
+        if (activeTool !== "select") return;
+        event.preventDefault();
+        event.stopPropagation();
+        selectDimensionTarget(label);
+      });
+    }
     return label;
   }
 
@@ -1393,8 +1404,6 @@
     if (activeTool !== "select") return;
     const dimensionLabel = event.target.closest("[data-dimension-target]");
     if (dimensionLabel) {
-      selectDimensionTarget(dimensionLabel);
-      event.preventDefault();
       return;
     }
     const rotationHandle = event.target.closest("[data-rotate-handle]");
@@ -1586,6 +1595,12 @@
   elements.planSvg.addEventListener("click", (event) => {
     if (suppressNextClick) {
       suppressNextClick = false;
+      return;
+    }
+    const dimensionLabel = event.target.closest("[data-dimension-target]");
+    if (activeTool === "select" && dimensionLabel) {
+      selectDimensionTarget(dimensionLabel);
+      event.preventDefault();
       return;
     }
     if (activeTool !== "select") handleDrawingClick(event);

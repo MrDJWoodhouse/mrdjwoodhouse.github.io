@@ -185,6 +185,7 @@ kbd { margin-left: auto; padding: 2px 5px; border: 1px solid #e4e8df; border-rad
 .measurement-label.is-editable { cursor: pointer; pointer-events: all; }
 .measurement-label rect { fill: #fff; stroke: #dbe5d8; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .measurement-label text { fill: #3f5940; font: 600 12px "DM Sans", sans-serif; text-anchor: middle; dominant-baseline: middle; }
+.measurement-label.is-editable rect, .measurement-label.is-editable text { pointer-events: all; }
 .measurement-label.is-live rect { fill: #f5faf2; stroke: #96b18f; }
 .measurement-label.is-editable:hover rect, .measurement-label.is-editable:focus rect { stroke: #426d47; stroke-width: 2; }
 .resize-handle, .rotation-handle { fill: #fff; stroke: #426d47; stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: nwse-resize; }
