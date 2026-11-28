@@ -4,6 +4,7 @@
   const STORAGE_KEY = "plotwise-plan-v1";
   const METERS_PER_FOOT = 0.3048;
   const SVG_NS = "http://www.w3.org/2000/svg";
+  const objectTextures = ["plain", "rows", "soil", "grass", "mulch", "gravel", "pavers", "decking"];
   const starterBoundary = [
     { x: 0.6, y: 0.7 },
     { x: 10.9, y: 0.5 },
@@ -56,6 +57,12 @@
     edgeAngle: document.querySelector("#edgeAngle"),
     edgeEditError: document.querySelector("#edgeEditError"),
     itemName: document.querySelector("#itemName"),
+    itemTexture: document.querySelector("#itemTexture"),
+    objectEdgeDetails: document.querySelector("#objectEdgeDetails"),
+    objectEdgeTitle: document.querySelector("#objectEdgeTitle"),
+    objectEdgeLength: document.querySelector("#objectEdgeLength"),
+    objectEdgeAngle: document.querySelector("#objectEdgeAngle"),
+    objectEdgeError: document.querySelector("#objectEdgeError"),
     itemWidth: document.querySelector("#itemWidth"),
     itemHeight: document.querySelector("#itemHeight"),
     itemRotation: document.querySelector("#itemRotation"),
@@ -73,6 +80,7 @@
     saveStatusText: document.querySelector("#saveStatusText"),
     saveStatusDot: document.querySelector("#saveStatusDot"),
     saveMessage: document.querySelector("#saveMessage"),
+    buildInfo: document.querySelector("#buildInfo"),
   };
 
   let state = loadPlan();
@@ -82,7 +90,9 @@
   let measureDraft = [];
   let tapeMeasurement = null;
   let selectedBoundaryIndex = null;
+  let selectedObjectEdgeIndex = null;
   let edgeEditError = "";
+  let objectEdgeEditError = "";
   let drawingError = "";
   let cursorPoint = null;
   let dragState = null;
@@ -97,6 +107,39 @@
   let undoStack = [];
   let redoStack = [];
   let saveTimer;
+
+  async function loadBuildInfo() {
+    if (window.location.hostname !== "mrdjwoodhouse.github.io") {
+      elements.buildInfo.textContent = "local build";
+      elements.buildInfo.removeAttribute("href");
+      elements.buildInfo.title = "Local copy; no deployed commit ID.";
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        "https://api.github.com/repos/MrDJWoodhouse/mrdjwoodhouse.github.io/commits?per_page=1",
+        { headers: { Accept: "application/vnd.github+json" } }
+      );
+      if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}.`);
+
+      const commits = await response.json();
+      const commit = Array.isArray(commits) ? commits[0]?.sha : null;
+      if (typeof commit !== "string" || !/^[a-f0-9]{40}$/i.test(commit)) {
+        throw new Error("GitHub returned an invalid commit ID.");
+      }
+
+      elements.buildInfo.textContent = `commit ${commit.slice(0, 7)}`;
+      elements.buildInfo.href = `https://github.com/MrDJWoodhouse/mrdjwoodhouse.github.io/commit/${commit}`;
+      elements.buildInfo.title = `Latest site-source commit: ${commit}`;
+      elements.buildInfo.setAttribute("aria-label", `View latest site-source commit ${commit}`);
+    } catch (error) {
+      console.error("Could not load the latest site commit ID.", error);
+      elements.buildInfo.textContent = "commit unavailable";
+      elements.buildInfo.removeAttribute("href");
+      elements.buildInfo.title = "Could not load the commit ID from GitHub.";
+    }
+  }
 
   function isStarterBoundary(boundary, width, height) {
     return Array.isArray(boundary) &&
@@ -240,6 +283,17 @@
     return localCorners.map((point) => getItemWorldPoint(item, point));
   }
 
+  function getObjectTexture(item) {
+    if (objectTextures.includes(item.texture)) return item.texture;
+    return item.kind === "bed" ? "rows" : "plain";
+  }
+
+  function getObjectTextureFill(item) {
+    const texture = getObjectTexture(item);
+    if (texture === "plain") return item.kind === "bed" ? "#e8ebd8" : "#e2ece9";
+    return `url(#texture-${texture})`;
+  }
+
   function getBoundaryBounds(points = state.boundary) {
     if (!points.length) return null;
     const xs = points.map((point) => point.x);
@@ -335,6 +389,22 @@
       }
     }
     return nearest ? { ...nearest } : snapped;
+  }
+
+  function snapMeasurementPoint(point, event = {}) {
+    if (event.altKey) return point;
+    let nearest = null;
+    let nearestDistance = 14 / (getCanvasScreenScale() * 100);
+    for (const target of getSnapTargets()) {
+      const distance = Math.hypot(point.x - target.x, point.y - target.y);
+      if (distance < nearestDistance) {
+        nearest = target;
+        nearestDistance = distance;
+      }
+    }
+    return nearest
+      ? { ...nearest }
+      : snapPoint(point, measureDraft[0] || null, event);
   }
 
   function snapObjectPosition(point, item, event = {}) {
@@ -455,6 +525,119 @@
     scheduleSave();
   }
 
+  function updateSelectedObjectEdge() {
+    const selected = state.objects.find((item) => item.id === state.selectedId);
+    const index = selectedObjectEdgeIndex;
+    if (!selected || index === null) return;
+    const originalPoints = getObjectCorners(selected);
+    if (index >= originalPoints.length) return;
+    const length = displayToMeters(Number(elements.objectEdgeLength.value));
+    const angle = Number(elements.objectEdgeAngle.value);
+    if (!Number.isFinite(length) || length < 0.2 || !Number.isFinite(angle)) {
+      objectEdgeEditError = "Enter a length of at least 0.2 m and a valid angle.";
+      render();
+      return;
+    }
+
+    const radians = (((angle % 360) + 360) % 360) * Math.PI / 180;
+    const start = originalPoints[index];
+    const endIndex = (index + 1) % originalPoints.length;
+    const oldEnd = originalPoints[endIndex];
+    const nextEnd = {
+      x: start.x + Math.cos(radians) * length,
+      y: start.y - Math.sin(radians) * length,
+    };
+    const delta = { x: nextEnd.x - oldEnd.x, y: nextEnd.y - oldEnd.y };
+    const proposed = originalPoints.map((point) => ({ ...point }));
+    const firstMovedIndex = index === originalPoints.length - 1 ? 0 : endIndex;
+    const lastMovedIndex = index === originalPoints.length - 1 ? originalPoints.length - 2 : originalPoints.length - 1;
+    for (let pointIndex = firstMovedIndex; pointIndex <= lastMovedIndex; pointIndex += 1) {
+      proposed[pointIndex].x += delta.x;
+      proposed[pointIndex].y += delta.y;
+    }
+
+    if (proposed.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) {
+      objectEdgeEditError = "That change is too large to represent.";
+      render();
+      return;
+    }
+    if (proposed.some((point, pointIndex) =>
+      Math.hypot(point.x - proposed[(pointIndex + 1) % proposed.length].x,
+        point.y - proposed[(pointIndex + 1) % proposed.length].y) < 0.2
+    )) {
+      objectEdgeEditError = "Each shape edge must be at least 0.2 m.";
+      render();
+      return;
+    }
+    if (!isSimplePolygon(proposed)) {
+      objectEdgeEditError = "That change would make the shape cross itself.";
+      render();
+      return;
+    }
+
+    const unchanged = proposed.every((point, pointIndex) =>
+      Math.abs(point.x - originalPoints[pointIndex].x) < 0.000001 &&
+      Math.abs(point.y - originalPoints[pointIndex].y) < 0.000001
+    );
+    if (unchanged) return;
+
+    const rotation = (selected.rotation || 0) * Math.PI / 180;
+    const localPoints = proposed.map((point) => {
+      const dx = point.x - selected.x;
+      const dy = point.y - selected.y;
+      return {
+        x: Math.cos(rotation) * dx + Math.sin(rotation) * dy,
+        y: -Math.sin(rotation) * dx + Math.cos(rotation) * dy,
+      };
+    });
+    const bounds = getBoundaryBounds(localPoints);
+    if (bounds.width < 0.2 || bounds.height < 0.2) {
+      objectEdgeEditError = "The shape must be at least 0.2 m wide and long.";
+      render();
+      return;
+    }
+
+    snapshot();
+    selected.points = localPoints.map((point) => ({
+      x: point.x - bounds.minX,
+      y: point.y - bounds.minY,
+    }));
+    selected.x += Math.cos(rotation) * bounds.minX - Math.sin(rotation) * bounds.minY;
+    selected.y += Math.sin(rotation) * bounds.minX + Math.cos(rotation) * bounds.minY;
+    selected.width = bounds.width;
+    selected.height = bounds.height;
+    objectEdgeEditError = "";
+    render();
+    scheduleSave();
+  }
+
+  function selectDimensionTarget(label) {
+    const index = Number(label.getAttribute("data-dimension-index"));
+    if (!Number.isInteger(index)) return;
+    if (label.getAttribute("data-dimension-target") === "boundary") {
+      if (index >= state.boundary.length) return;
+      state.selectedId = null;
+      selectedBoundaryIndex = index;
+      selectedObjectEdgeIndex = null;
+      edgeEditError = "";
+      render();
+      elements.edgeLength.focus();
+      return;
+    }
+
+    const item = state.objects.find((candidate) =>
+      candidate.id === label.getAttribute("data-id")
+    );
+    if (!item || index >= (item.points?.length || 4)) return;
+    state.selectedId = item.id;
+    selectedBoundaryIndex = null;
+    selectedObjectEdgeIndex = index;
+    edgeEditError = "";
+    objectEdgeEditError = "";
+    render();
+    elements.objectEdgeLength.focus();
+  }
+
   function getSvgPoint(event) {
     const point = elements.planSvg.createSVGPoint();
     point.x = event.clientX;
@@ -492,7 +675,7 @@
     return Math.max(0.01, Math.min(bounds.width / viewBox.width, bounds.height / viewBox.height));
   }
 
-  function createMeasurementLabel(start, end, scale, live = false) {
+  function createMeasurementLabel(start, end, scale, live = false, target = null) {
     const measurement = segmentMeasurement(start, end);
     if (measurement.length < 0.01) return null;
     const dx = end.x - start.x;
@@ -505,10 +688,20 @@
       y: (start.y + end.y) / 2 + dx / normalLength * offset,
     };
     const labelWidth = Math.max(70, measurement.text.length * 6.4 + 14) / screenScale;
-    const label = svgElement("g", {
-      class: `measurement-label${live ? " is-live" : ""}`,
+    const attributes = {
+      class: `measurement-label${live ? " is-live" : ""}${target ? " is-editable" : ""}`,
       transform: `translate(${center.x * scale} ${center.y * scale})`,
-    });
+    };
+    if (target) {
+      attributes["data-dimension-target"] = target.kind;
+      attributes["data-dimension-index"] = target.index;
+      if (target.id) attributes["data-id"] = target.id;
+      attributes.role = "button";
+      attributes.tabindex = "0";
+      attributes["aria-label"] = `Edit edge ${target.index + 1}: ${measurement.text}`;
+      attributes.title = "Click to edit this edge's length and angle";
+    }
+    const label = svgElement("g", attributes);
     label.append(svgElement("rect", {
       x: -labelWidth / 2,
       y: -11 / screenScale,
@@ -523,9 +716,15 @@
     return label;
   }
 
-  function appendMeasurements(points, scale) {
+  function appendMeasurements(points, scale, target = null) {
     for (let index = 0; index < points.length; index += 1) {
-      const label = createMeasurementLabel(points[index], points[(index + 1) % points.length], scale);
+      const label = createMeasurementLabel(
+        points[index],
+        points[(index + 1) % points.length],
+        scale,
+        false,
+        target ? { ...target, index } : null,
+      );
       if (label) elements.measurementLayer.append(label);
     }
   }
@@ -697,7 +896,7 @@
       const shapePoints = customPoints
         ? item.points.map((point) => `${point.x * scale},${point.y * scale}`).join(" ")
         : "";
-      group.append(customPoints
+      const shape = customPoints
         ? svgElement("polygon", { points: shapePoints, class: "object-shape" })
         : svgElement("rect", {
           x: 0,
@@ -706,28 +905,11 @@
           height,
           rx: item.kind === "bed" ? 5 : 2,
           class: "object-shape",
-        }));
+        });
+      shape.style.fill = getObjectTextureFill(item);
+      group.append(shape);
 
-      if (item.kind === "bed") {
-        const inner = customPoints
-          ? svgElement("polygon", {
-            points: shapePoints,
-            fill: "url(#bedRows)",
-            opacity: 0.65,
-            class: "bed-pattern",
-          })
-          : svgElement("rect", {
-            x: Math.min(7, width * 0.08),
-            y: Math.min(7, height * 0.1),
-            width: Math.max(0, width - Math.min(14, width * 0.16)),
-            height: Math.max(0, height - Math.min(14, height * 0.2)),
-            rx: 2,
-            fill: "url(#bedRows)",
-            opacity: 0.65,
-            class: "bed-pattern",
-          });
-        group.append(inner);
-      } else if (!customPoints) {
+      if (item.kind === "structure" && !customPoints) {
         group.append(svgElement("path", {
           d: `M${width * 0.12} ${height * 0.37} L${width / 2} ${height * 0.14} L${width * 0.88} ${height * 0.37} M${width * 0.2} ${height * 0.34} V${height * 0.49} H${width * 0.8} V${height * 0.34}`,
           fill: "none",
@@ -766,8 +948,12 @@
     }
 
     if (state.showMeasurements) {
-      if (state.boundary.length >= 3) appendMeasurements(state.boundary, scale);
-      for (const item of state.objects) appendMeasurements(getObjectCorners(item), scale);
+      if (state.boundary.length >= 3) {
+        appendMeasurements(state.boundary, scale, { kind: "boundary" });
+      }
+      for (const item of state.objects) {
+        appendMeasurements(getObjectCorners(item), scale, { kind: "object", id: item.id });
+      }
     }
 
     const selected = state.objects.find((item) => item.id === state.selectedId);
@@ -804,15 +990,31 @@
     elements.emptyDetails.hidden = Boolean(selected || selectedEdge);
     elements.itemDetails.hidden = !selected;
     elements.edgeDetails.hidden = !selectedEdge;
+    const selectedObjectEdge = selected && selectedObjectEdgeIndex !== null &&
+      selectedObjectEdgeIndex < (selected.points?.length || 4)
+      ? selectedObjectEdgeIndex
+      : null;
+    elements.objectEdgeDetails.hidden = selectedObjectEdge === null;
     if (selected) {
       elements.detailTitle.textContent = selected.name;
       elements.detailBadge.textContent = selected.kind === "bed" ? "GARDEN BED" : "STRUCTURE";
       elements.itemName.value = selected.name;
+      elements.itemTexture.value = getObjectTexture(selected);
       elements.itemWidth.value = Number(metersToDisplay(selected.width).toFixed(1));
       elements.itemHeight.value = Number(metersToDisplay(selected.height).toFixed(1));
       elements.itemX.value = Number(metersToDisplay(selected.x).toFixed(1));
       elements.itemY.value = Number(metersToDisplay(selected.y).toFixed(1));
       elements.itemRotation.value = Number((selected.rotation || 0).toFixed(1));
+      if (selectedObjectEdge !== null) {
+        const points = getObjectCorners(selected);
+        const end = points[(selectedObjectEdge + 1) % points.length];
+        const measurement = segmentMeasurement(points[selectedObjectEdge], end);
+        elements.objectEdgeTitle.textContent = `Edit edge ${selectedObjectEdge + 1}`;
+        elements.objectEdgeLength.value = Number(metersToDisplay(measurement.length).toFixed(2));
+        elements.objectEdgeAngle.value = measurement.angle.toFixed(1);
+        elements.objectEdgeError.textContent = objectEdgeEditError;
+        elements.objectEdgeError.hidden = !objectEdgeEditError;
+      }
       elements.positionNote.textContent = selected.rotation
         ? "Position refers to the top-left corner in the item's rotated frame."
         : "Measured from the top-left corner of your plot.";
@@ -876,12 +1078,15 @@
     boundaryDraft = [];
     objectDraft = [];
     measureDraft = [];
+    selectedObjectEdgeIndex = null;
+    objectEdgeEditError = "";
     edgeEditError = "";
     drawingError = "";
     if (tool !== "select") {
       state.selectedId = null;
       selectedBoundaryIndex = null;
     }
+    if (tool !== "select") selectedObjectEdgeIndex = null;
     cursorPoint = null;
     document.querySelectorAll(".tool-button").forEach((button) => {
       const active = button.dataset.tool === tool;
@@ -950,6 +1155,7 @@
       })),
     });
     state.selectedId = state.objects[state.objects.length - 1].id;
+    selectedObjectEdgeIndex = null;
     objectDraft = [];
     setTool("select");
     scheduleSave();
@@ -960,7 +1166,7 @@
     const svgPoint = getSvgPoint(event);
     const rawPoint = { x: svgPoint.x / 100, y: svgPoint.y / 100 };
     if (activeTool === "measure") {
-      const point = snapPoint(rawPoint, measureDraft[0] || null, event);
+      const point = snapMeasurementPoint(rawPoint, event);
       drawingError = "";
       if (!measureDraft.length) {
         tapeMeasurement = null;
@@ -1004,6 +1210,7 @@
     state.height = 8;
     state.selectedId = null;
     selectedBoundaryIndex = null;
+    selectedObjectEdgeIndex = null;
     edgeEditError = "";
     drawingError = "";
     boundaryDraft = [];
@@ -1043,6 +1250,15 @@
         Math.cos(radians) * selected.height / 2;
     }
     selected[key] = next;
+    render();
+    scheduleSave();
+  }
+
+  function updateSelectedTexture(texture) {
+    const selected = state.objects.find((item) => item.id === state.selectedId);
+    if (!selected || !objectTextures.includes(texture) || getObjectTexture(selected) === texture) return;
+    snapshot();
+    selected.texture = texture;
     render();
     scheduleSave();
   }
@@ -1146,9 +1362,11 @@
     if (activeTool === "select") return;
     const svgPoint = getSvgPoint(event);
     const rawPoint = { x: svgPoint.x / 100, y: svgPoint.y / 100 };
-    const points = activeTool === "boundary" ? boundaryDraft
-      : activeTool === "measure" ? measureDraft
-        : objectDraft;
+    if (activeTool === "measure") {
+      cursorPoint = snapMeasurementPoint(rawPoint, event);
+      return;
+    }
+    const points = activeTool === "boundary" ? boundaryDraft : objectDraft;
     cursorPoint = snapPoint(rawPoint, points[points.length - 1] || null, event);
   }
 
@@ -1207,6 +1425,12 @@
       return;
     }
     if (activeTool !== "select") return;
+    const dimensionLabel = event.target.closest("[data-dimension-target]");
+    if (dimensionLabel) {
+      selectDimensionTarget(dimensionLabel);
+      event.preventDefault();
+      return;
+    }
     const rotationHandle = event.target.closest("[data-rotate-handle]");
     if (rotationHandle) {
       const handleGroup = rotationHandle.closest("[data-id]");
@@ -1249,7 +1473,9 @@
     if (edge) {
       state.selectedId = null;
       selectedBoundaryIndex = Number(edge.getAttribute("data-edge-index"));
+      selectedObjectEdgeIndex = null;
       edgeEditError = "";
+      objectEdgeEditError = "";
       render();
       event.preventDefault();
       return;
@@ -1258,7 +1484,9 @@
     if (group) {
       const id = group.getAttribute("data-id");
       selectedBoundaryIndex = null;
+      selectedObjectEdgeIndex = null;
       edgeEditError = "";
+      objectEdgeEditError = "";
       if (state.selectedId !== id) {
         state.selectedId = id;
         render();
@@ -1278,13 +1506,25 @@
     } else if (state.selectedId) {
       state.selectedId = null;
       selectedBoundaryIndex = null;
+      selectedObjectEdgeIndex = null;
       edgeEditError = "";
+      objectEdgeEditError = "";
       render();
     } else if (selectedBoundaryIndex !== null) {
       selectedBoundaryIndex = null;
+      selectedObjectEdgeIndex = null;
       edgeEditError = "";
       render();
     }
+  });
+
+  elements.planSvg.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const dimensionLabel = event.target.closest("[data-dimension-target]");
+    if (!dimensionLabel) return;
+    event.preventDefault();
+    event.stopPropagation();
+    selectDimensionTarget(dimensionLabel);
   });
 
   elements.planSvg.addEventListener("pointermove", (event) => {
@@ -1398,11 +1638,14 @@
     render();
     scheduleSave();
   });
+  elements.itemTexture.addEventListener("change", () => updateSelectedTexture(elements.itemTexture.value));
   elements.itemWidth.addEventListener("change", () => updateSelected("width", elements.itemWidth.value, true));
   elements.itemHeight.addEventListener("change", () => updateSelected("height", elements.itemHeight.value, true));
   elements.itemX.addEventListener("change", () => updateSelected("x", elements.itemX.value, true));
   elements.itemY.addEventListener("change", () => updateSelected("y", elements.itemY.value, true));
   elements.itemRotation.addEventListener("change", () => updateSelected("rotation", elements.itemRotation.value));
+  elements.objectEdgeLength.addEventListener("change", updateSelectedObjectEdge);
+  elements.objectEdgeAngle.addEventListener("change", updateSelectedObjectEdge);
   elements.edgeLength.addEventListener("change", updateBoundaryEdge);
   elements.edgeAngle.addEventListener("change", updateBoundaryEdge);
   elements.edgeDetails.addEventListener("submit", (event) => event.preventDefault());
@@ -1429,6 +1672,7 @@
     snapshot();
     state.objects = state.objects.filter((item) => item.id !== state.selectedId);
     state.selectedId = null;
+    selectedObjectEdgeIndex = null;
     render();
     scheduleSave();
   });
@@ -1446,6 +1690,7 @@
     };
     state.objects.push(duplicate);
     state.selectedId = duplicate.id;
+    selectedObjectEdgeIndex = null;
     render();
     scheduleSave();
   });
@@ -1525,6 +1770,7 @@
     snapshot();
     state = defaultPlan();
     selectedBoundaryIndex = null;
+    selectedObjectEdgeIndex = null;
     edgeEditError = "";
     drawingError = "";
     measureDraft = [];
@@ -1569,6 +1815,7 @@
   });
 
   if (state.boundary.length >= 3) normalizePlotCoordinates();
+  loadBuildInfo();
   render();
   updateHistoryButtons();
 })();

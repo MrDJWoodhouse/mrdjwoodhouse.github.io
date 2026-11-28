@@ -17,6 +17,7 @@ npm start
 Then open <http://localhost:8000>.
 
 The server script uses Python's built-in HTTP server; it does not install project dependencies.
+On the hosted site, the header shows the latest site-source commit ID and links to that commit on GitHub. Local runs are labeled **local build**.
 
 ## Using the planner
 
@@ -25,8 +26,9 @@ The server script uses Python's built-in HTTP server; it does not install projec
 - Use the ruler toggle in the canvas toolbar to show or hide edge lengths and angles while drawing and on completed plot outlines, beds, and structures.
 - Snapping is enabled by default on a 10 cm grid, with nearby boundary and item corners as snap targets. Toggle **Snap** in the canvas toolbar, or hold **Alt** while drawing or dragging to bypass it. Hold **Shift** while placing boundary corners or a structure's first edge to constrain its angle to 15° increments.
 - Scroll over the canvas to zoom toward the pointer, or hold **Space** and drag to pan across the infinite grid. **Fit** recenters the plot and restores 100% zoom.
-- Select any plot edge to edit its length and angle. The edited edge keeps its starting corner fixed; following corners move together to keep the rest of the boundary connected. Changes that make the boundary cross itself are rejected.
-- Select an item and drag a corner handle to resize it around the opposite corner, or enter exact dimensions in the details panel. Drag the round handle above an item to rotate it; hold **Shift** to snap to 15° increments, or enter an exact angle in the Rotation field.
-- Choose **Measure** and click two snapped points to check their distance. The temporary tape stays visible until you measure again, clear it, or press **Escape**; it is not saved with the plan. Its label follows the **Dims** toggle.
+- Click a plot or item edge dimension to edit that edge's length and angle in the details pane. The edge keeps its starting corner fixed; following corners move together. Changes that make a shape cross itself are rejected.
+- Select an item to choose its surface texture in the details pane. Presets include planting rows, soil, grass, mulch, gravel, paving stones, and timber decking.
+- Select an item and drag a corner handle to resize it around the opposite corner, or enter exact overall dimensions in the details pane. Drag the round handle above an item to rotate it; hold **Shift** to snap to 15° increments, or enter an exact angle in the Rotation field.
+- Choose **Measure** and click two points to check their distance. Measure snaps to nearby plot and item corners even when grid snapping is off; hold **Alt** to bypass snapping. The temporary tape stays visible until you measure again, clear it, or press **Escape**; it is not saved with the plan. Its label follows the **Dims** toggle.
 - Use **Clear** to remove the plot and all placed items while keeping the plan name and units.
 - Plans save automatically in this browser. Use **Export plan** to download an SVG or **Print** for a paper copy.

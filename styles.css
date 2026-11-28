@@ -58,6 +58,9 @@ button { color: inherit; }
   letter-spacing: -1.1px;
 }
 
+.brand-group { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.build-info { color: #788176; font: 500 9px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0; white-space: nowrap; text-decoration: none; }
+.build-info:hover { color: var(--green); text-decoration: underline; }
 .brand-mark { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 9px; background: #e9f1e7; }
 .brand-mark svg { width: 21px; fill: none; stroke: var(--green); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .topbar-center { position: absolute; left: 50%; transform: translateX(-50%); }
@@ -181,9 +184,11 @@ kbd { margin-left: auto; padding: 2px 5px; border: 1px solid #e4e8df; border-rad
 .structure-preview { fill: rgb(226 236 233 / 55%); stroke: #6f9286; stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
 .draft-vertex { fill: white; stroke: #4c794e; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .measurement-label { pointer-events: none; }
+.measurement-label.is-editable { cursor: pointer; pointer-events: all; }
 .measurement-label rect { fill: #fff; stroke: #dbe5d8; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .measurement-label text { fill: #3f5940; font: 600 12px "DM Sans", sans-serif; text-anchor: middle; dominant-baseline: middle; }
 .measurement-label.is-live rect { fill: #f5faf2; stroke: #96b18f; }
+.measurement-label.is-editable:hover rect, .measurement-label.is-editable:focus rect { stroke: #426d47; stroke-width: 2; }
 .resize-handle, .rotation-handle { fill: #fff; stroke: #426d47; stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: nwse-resize; }
 .resize-handle-1, .resize-handle-3 { cursor: nesw-resize; }
 .rotation-handle { fill: #426d47; cursor: grab; }
@@ -235,6 +240,10 @@ kbd { margin-left: auto; padding: 2px 5px; border: 1px solid #e4e8df; border-rad
 .plan-summary strong { color: #556253; font-size: 10px; font-weight: 600; }
 .item-details { padding-top: 17px; }
 .item-details[hidden] { display: none; }
+.object-edge-editor { margin: 14px 0; padding: 10px; border: 1px solid #e6e9e1; border-radius: 7px; background: #f9faf7; }
+.object-edge-editor[hidden] { display: none; }
+.object-edge-editor > strong { display: block; margin-bottom: 9px; color: #536151; font-size: 10px; }
+.texture-field { margin-top: 14px; }
 .edge-details { padding-top: 17px; }
 .edge-details[hidden] { display: none; }
 .edge-edit-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
@@ -284,6 +293,8 @@ kbd { margin-left: auto; padding: 2px 5px; border: 1px solid #e4e8df; border-rad
 @media (max-width: 620px) {
   .topbar { height: 58px; padding: 0 14px; }
   .brand { font-size: 18px; }
+  .brand-group { gap: 7px; }
+  .build-info { font-size: 8px; }
   .brand-mark { width: 28px; height: 28px; }
   .topbar-center { display: none; }
   .button { height: 34px; padding: 0 9px; }
