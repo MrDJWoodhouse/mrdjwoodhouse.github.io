@@ -189,6 +189,19 @@
                 <g id="handlesLayer"></g>
                 <g id="draftLayer"></g>
               </svg>
+              <div class="inline-dimension-editor" id="inlineDimensionEditor" hidden>
+                <label class="inline-dimension-field inline-dimension-field--length">
+                  <input id="inlineEdgeLength" type="number" step="0.01" aria-label="Edge length">
+                  <span id="inlineEdgeLengthUnit">m</span>
+                </label>
+                <span class="inline-dimension-separator" aria-hidden="true">·</span>
+                <label class="inline-dimension-field inline-dimension-field--angle">
+                  <input id="inlineEdgeAngle" type="number" step="0.1" aria-label="Edge angle">
+                  <span>°</span>
+                </label>
+                <button id="applyDimensionEdit" type="button" aria-label="Apply dimension edits" title="Apply">✓</button>
+                <button id="cancelDimensionEdit" type="button" aria-label="Cancel dimension edits" title="Cancel">×</button>
+              </div>
               <div class="canvas-empty-state" id="emptyCanvas" hidden>
                 <strong>Draw your plot to begin</strong>
                 <span>Click each corner; the grid continues as you pan and zoom.</span>

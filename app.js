@@ -30,6 +30,12 @@
     planName: document.querySelector("#planName"),
     canvasFrame: document.querySelector("#canvasFrame"),
     planSvg: document.querySelector("#planSvg"),
+    inlineDimensionEditor: document.querySelector("#inlineDimensionEditor"),
+    inlineEdgeLength: document.querySelector("#inlineEdgeLength"),
+    inlineEdgeLengthUnit: document.querySelector("#inlineEdgeLengthUnit"),
+    inlineEdgeAngle: document.querySelector("#inlineEdgeAngle"),
+    applyDimensionEdit: document.querySelector("#applyDimensionEdit"),
+    cancelDimensionEdit: document.querySelector("#cancelDimensionEdit"),
     canvasBackground: document.querySelector("#canvasBackground"),
     gardenLayer: document.querySelector("#gardenLayer"),
     objectsLayer: document.querySelector("#objectsLayer"),
@@ -106,6 +112,7 @@
   let undoStack = [];
   let redoStack = [];
   let saveTimer;
+  let inlineDimensionTarget = null;
 
   function isStarterBoundary(boundary, width, height) {
     return Array.isArray(boundary) &&
@@ -577,7 +584,7 @@
     scheduleSave();
   }
 
-  function selectDimensionTarget(label) {
+  function selectDimensionTarget(label, focus = true) {
     const index = Number(label.getAttribute("data-dimension-index"));
     if (!Number.isInteger(index)) return;
     if (label.getAttribute("data-dimension-target") === "boundary") {
@@ -587,7 +594,7 @@
       selectedObjectEdgeIndex = null;
       edgeEditError = "";
       render();
-      elements.edgeLength.focus();
+      if (focus) elements.edgeLength.focus();
       return;
     }
 
@@ -601,7 +608,91 @@
     edgeEditError = "";
     objectEdgeEditError = "";
     render();
-    elements.objectEdgeLength.focus();
+    if (focus) elements.objectEdgeLength.focus();
+  }
+
+  function closeInlineDimensionEditor() {
+    inlineDimensionTarget = null;
+    elements.inlineDimensionEditor.hidden = true;
+    elements.inlineDimensionEditor.classList.remove("is-invalid");
+  }
+
+  function positionInlineDimensionEditor(labelRect) {
+    const frameRect = elements.canvasFrame.getBoundingClientRect();
+    const editorRect = elements.inlineDimensionEditor.getBoundingClientRect();
+    const minX = editorRect.width / 2 + 5;
+    const maxX = Math.max(minX, frameRect.width - editorRect.width / 2 - 5);
+    const minY = editorRect.height / 2 + 5;
+    const maxY = Math.max(minY, frameRect.height - editorRect.height / 2 - 5);
+    const centerX = labelRect.left - frameRect.left + labelRect.width / 2;
+    const centerY = labelRect.top - frameRect.top + labelRect.height / 2;
+    elements.inlineDimensionEditor.style.left = `${Math.max(minX, Math.min(maxX, centerX))}px`;
+    elements.inlineDimensionEditor.style.top = `${Math.max(minY, Math.min(maxY, centerY))}px`;
+  }
+
+  function findInlineDimensionLabel() {
+    if (!inlineDimensionTarget) return null;
+    return [...elements.measurementLayer.querySelectorAll("[data-dimension-target]")].find((label) =>
+      label.getAttribute("data-dimension-target") === inlineDimensionTarget.kind &&
+      Number(label.getAttribute("data-dimension-index")) === inlineDimensionTarget.index &&
+      (inlineDimensionTarget.kind !== "object" || label.getAttribute("data-id") === inlineDimensionTarget.id)
+    ) || null;
+  }
+
+  function syncInlineDimensionEditorPosition() {
+    if (!inlineDimensionTarget || elements.inlineDimensionEditor.hidden) return;
+    const label = findInlineDimensionLabel();
+    if (!label) {
+      closeInlineDimensionEditor();
+      return;
+    }
+    positionInlineDimensionEditor(label.getBoundingClientRect());
+  }
+
+  function openInlineDimensionEditor(label) {
+    closeInlineDimensionEditor();
+    const target = {
+      kind: label.getAttribute("data-dimension-target"),
+      index: Number(label.getAttribute("data-dimension-index")),
+      id: label.getAttribute("data-id"),
+    };
+    const labelRect = label.getBoundingClientRect();
+    selectDimensionTarget(label, false);
+
+    inlineDimensionTarget = target;
+    const isBoundary = target.kind === "boundary";
+    const minLength = isBoundary ? 0.1 : 0.2;
+    const lengthField = isBoundary ? elements.edgeLength : elements.objectEdgeLength;
+    const angleField = isBoundary ? elements.edgeAngle : elements.objectEdgeAngle;
+    elements.inlineEdgeLength.value = lengthField.value;
+    elements.inlineEdgeAngle.value = angleField.value;
+    elements.inlineEdgeLength.min = String(Number(metersToDisplay(minLength).toFixed(2)));
+    elements.inlineEdgeLengthUnit.textContent = state.units === "imperial" ? "ft" : "m";
+    elements.inlineDimensionEditor.hidden = false;
+    positionInlineDimensionEditor(labelRect);
+    elements.inlineDimensionEditor.classList.remove("is-invalid");
+    elements.inlineEdgeLength.focus();
+    elements.inlineEdgeLength.select();
+  }
+
+  function commitInlineDimensionEdit() {
+    if (!inlineDimensionTarget) return;
+    const isBoundary = inlineDimensionTarget.kind === "boundary";
+    const lengthField = isBoundary ? elements.edgeLength : elements.objectEdgeLength;
+    const angleField = isBoundary ? elements.edgeAngle : elements.objectEdgeAngle;
+    lengthField.value = elements.inlineEdgeLength.value;
+    angleField.value = elements.inlineEdgeAngle.value;
+    if (isBoundary) updateBoundaryEdge();
+    else updateSelectedObjectEdge();
+
+    const error = isBoundary ? edgeEditError : objectEdgeEditError;
+    if (error) {
+      elements.inlineDimensionEditor.classList.add("is-invalid");
+      elements.inlineEdgeLength.focus();
+      elements.inlineEdgeLength.select();
+      return;
+    }
+    closeInlineDimensionEditor();
   }
 
   function getSvgPoint(event) {
@@ -665,7 +756,7 @@
       attributes.role = "button";
       attributes.tabindex = "0";
       attributes["aria-label"] = `Edit edge ${target.index + 1}: ${measurement.text}`;
-      attributes.title = "In Select mode, click to edit this edge's length and angle";
+      attributes.title = "In Select mode, click to edit here; Enter or ✓ applies, Escape or × cancels";
     }
     const label = svgElement("g", attributes);
     label.append(svgElement("rect", {
@@ -687,7 +778,7 @@
         if (activeTool !== "select") return;
         event.preventDefault();
         event.stopPropagation();
-        selectDimensionTarget(label);
+        openInlineDimensionEditor(label);
       });
     }
     return label;
@@ -941,6 +1032,7 @@
       state.objects.length > 0 ||
       activeTool !== "select";
     syncControls();
+    syncInlineDimensionEditorPosition();
   }
 
   function syncControls() {
@@ -1026,8 +1118,8 @@
     elements.drawingInstruction.textContent = activeTool === "measure"
       ? measureDraft.length ? "Click the second point to measure distance" : "Click two points to measure distance"
       : activeTool === "boundary"
-        ? "Click each corner of your plot; click the first corner to close"
-        : `Click each corner of the ${activeTool === "bed" ? "garden bed" : "structure"}; click the first corner to close`;
+        ? "Click each plot corner; sides can differ in length. Click the first corner to close"
+        : `Click each ${activeTool === "bed" ? "garden bed" : "structure"} corner; sides can differ in length. Click the first corner to close`;
     const measurement = getLiveMeasurementText();
     elements.measurementReadout.hidden = !drawingError && (!state.showMeasurements || !measurement);
     elements.measurementReadout.textContent = drawingError || (state.showMeasurements ? measurement : "");
@@ -1051,6 +1143,7 @@
   }
 
   function setTool(tool) {
+    if (tool !== "select") closeInlineDimensionEditor();
     activeTool = tool;
     boundaryDraft = [];
     objectDraft = [];
@@ -1499,7 +1592,7 @@
     if (!dimensionLabel) return;
     event.preventDefault();
     event.stopPropagation();
-    selectDimensionTarget(dimensionLabel);
+    openInlineDimensionEditor(dimensionLabel);
   });
 
   elements.planSvg.addEventListener("pointermove", (event) => {
@@ -1599,11 +1692,25 @@
     }
     const dimensionLabel = event.target.closest("[data-dimension-target]");
     if (activeTool === "select" && dimensionLabel) {
-      selectDimensionTarget(dimensionLabel);
+      openInlineDimensionEditor(dimensionLabel);
       event.preventDefault();
       return;
     }
     if (activeTool !== "select") handleDrawingClick(event);
+  });
+
+  elements.applyDimensionEdit.addEventListener("click", commitInlineDimensionEdit);
+  elements.cancelDimensionEdit.addEventListener("click", closeInlineDimensionEditor);
+  [elements.inlineEdgeLength, elements.inlineEdgeAngle].forEach((input) => {
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commitInlineDimensionEdit();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        closeInlineDimensionEditor();
+      }
+    });
   });
 
   elements.itemName.addEventListener("change", () => {
