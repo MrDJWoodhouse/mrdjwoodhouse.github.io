@@ -18,6 +18,7 @@
     width: 12,
     height: 8,
     snapEnabled: true,
+    showMeasurements: true,
     boundary: [],
     objects: [],
     selectedId: null,
@@ -31,14 +32,18 @@
     canvasBackground: document.querySelector("#canvasBackground"),
     gardenLayer: document.querySelector("#gardenLayer"),
     objectsLayer: document.querySelector("#objectsLayer"),
+    measurementLayer: document.querySelector("#measurementLayer"),
+    tapeLayer: document.querySelector("#tapeLayer"),
+    handlesLayer: document.querySelector("#handlesLayer"),
     draftLayer: document.querySelector("#draftLayer"),
     drawingHint: document.querySelector("#drawingHint"),
     drawingInstruction: document.querySelector("#drawingInstruction"),
     measurementReadout: document.querySelector("#measurementReadout"),
-    finishBoundaryButton: document.querySelector("#finishBoundaryButton"),
+    finishShapeButton: document.querySelector("#finishShapeButton"),
     cancelDrawingButton: document.querySelector("#cancelDrawingButton"),
     addBedButton: document.querySelector("#addBedButton"),
     addStructureButton: document.querySelector("#addStructureButton"),
+    measurementToggle: document.querySelector("#measurementToggle"),
     snapToggle: document.querySelector("#snapToggle"),
     snapStepLabel: document.querySelector("#snapStepLabel"),
     emptyCanvas: document.querySelector("#emptyCanvas"),
@@ -53,6 +58,7 @@
     itemName: document.querySelector("#itemName"),
     itemWidth: document.querySelector("#itemWidth"),
     itemHeight: document.querySelector("#itemHeight"),
+    itemRotation: document.querySelector("#itemRotation"),
     itemX: document.querySelector("#itemX"),
     itemY: document.querySelector("#itemY"),
     positionNote: document.querySelector("#positionNote"),
@@ -72,11 +78,16 @@
   let state = loadPlan();
   let activeTool = "select";
   let boundaryDraft = [];
+  let objectDraft = [];
+  let measureDraft = [];
+  let tapeMeasurement = null;
   let selectedBoundaryIndex = null;
   let edgeEditError = "";
-  let structureDraft = null;
+  let drawingError = "";
   let cursorPoint = null;
   let dragState = null;
+  let resizeState = null;
+  let rotateState = null;
   let panState = null;
   let panX = 0;
   let panY = 0;
@@ -119,6 +130,7 @@
         boundary: isStarterBoundary(boundary, parsed.width, parsed.height) ? [] : boundary,
         objects: parsed.objects.filter(isValidObject),
         snapEnabled: parsed.snapEnabled !== false,
+        showMeasurements: parsed.showMeasurements !== false,
       };
     } catch (error) {
       console.error("Could not load the saved Plotwise plan.", error);
@@ -130,7 +142,10 @@
   function isValidObject(item) {
     return item && typeof item.id === "string" &&
       (item.kind === "bed" || item.kind === "structure") &&
-      [item.x, item.y, item.width, item.height].every(Number.isFinite);
+      [item.x, item.y, item.width, item.height].every(Number.isFinite) &&
+      (!("rotation" in item) || Number.isFinite(item.rotation)) &&
+      (!("points" in item) || (Array.isArray(item.points) && item.points.length >= 3 &&
+        item.points.every((point) => point && Number.isFinite(point.x) && Number.isFinite(point.y))));
   }
 
   function savePlan() {
@@ -196,22 +211,33 @@
   }
 
   function getSnapTargets(excludeId = null) {
-    const targets = [...state.boundary, ...boundaryDraft];
+    const targets = [...state.boundary, ...boundaryDraft, ...objectDraft, ...measureDraft];
     for (const item of state.objects) {
       if (item.id !== excludeId) targets.push(...getObjectCorners(item));
     }
     return targets;
   }
 
-  function getObjectCorners(item) {
+  function getItemWorldPoint(item, point) {
     const radians = (item.rotation || 0) * Math.PI / 180;
-    const axis = { x: Math.cos(radians), y: Math.sin(radians) };
-    const perpendicular = { x: -axis.y, y: axis.x };
-    const p0 = { x: item.x, y: item.y };
-    const p1 = { x: p0.x + axis.x * item.width, y: p0.y + axis.y * item.width };
-    const p3 = { x: p0.x + perpendicular.x * item.height, y: p0.y + perpendicular.y * item.height };
-    const p2 = { x: p1.x + perpendicular.x * item.height, y: p1.y + perpendicular.y * item.height };
-    return [p0, p1, p2, p3];
+    return {
+      x: item.x + Math.cos(radians) * point.x - Math.sin(radians) * point.y,
+      y: item.y + Math.sin(radians) * point.x + Math.cos(radians) * point.y,
+    };
+  }
+
+  function getItemLocalCorners(width, height) {
+    return [
+      { x: 0, y: 0 },
+      { x: width, y: 0 },
+      { x: width, y: height },
+      { x: 0, y: height },
+    ];
+  }
+
+  function getObjectCorners(item) {
+    const localCorners = item.points || getItemLocalCorners(item.width, item.height);
+    return localCorners.map((point) => getItemWorldPoint(item, point));
   }
 
   function getBoundaryBounds(points = state.boundary) {
@@ -223,6 +249,36 @@
     const maxX = Math.max(...xs);
     const maxY = Math.max(...ys);
     return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+  }
+
+  function getPolygonLabelPoint(points) {
+    const bounds = getBoundaryBounds(points);
+    const yValues = [...new Set(points.map((point) => point.y))].sort((a, b) => a - b);
+    const samples = [(bounds.minY + bounds.maxY) / 2];
+    for (let index = 1; index < yValues.length; index += 1) {
+      samples.push((yValues[index - 1] + yValues[index]) / 2);
+    }
+
+    let bestPoint = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
+    let widestInterval = 0;
+    for (const y of samples) {
+      const intersections = [];
+      for (let index = 0; index < points.length; index += 1) {
+        const start = points[index];
+        const end = points[(index + 1) % points.length];
+        if ((start.y > y) === (end.y > y)) continue;
+        intersections.push(start.x + (y - start.y) * (end.x - start.x) / (end.y - start.y));
+      }
+      intersections.sort((a, b) => a - b);
+      for (let index = 0; index + 1 < intersections.length; index += 2) {
+        const width = intersections[index + 1] - intersections[index];
+        if (width > widestInterval) {
+          widestInterval = width;
+          bestPoint = { x: (intersections[index] + intersections[index + 1]) / 2, y };
+        }
+      }
+    }
+    return bestPoint;
   }
 
   function normalizePlotCoordinates() {
@@ -279,22 +335,6 @@
       }
     }
     return nearest ? { ...nearest } : snapped;
-  }
-
-  function snapStructureWidth(point, event = {}) {
-    if (!state.snapEnabled || event.altKey || !structureDraft?.end || !structureDraft.start) return { ...point };
-    const dx = structureDraft.end.x - structureDraft.start.x;
-    const dy = structureDraft.end.y - structureDraft.start.y;
-    const length = Math.hypot(dx, dy);
-    if (length === 0) return { ...point };
-    const perpendicular = { x: -dy / length, y: dx / length };
-    const signedWidth = (point.x - structureDraft.end.x) * perpendicular.x +
-      (point.y - structureDraft.end.y) * perpendicular.y;
-    const snappedWidth = Math.round(signedWidth / getSnapStep()) * getSnapStep();
-    return {
-      x: structureDraft.end.x + perpendicular.x * snappedWidth,
-      y: structureDraft.end.y + perpendicular.y * snappedWidth,
-    };
   }
 
   function snapObjectPosition(point, item, event = {}) {
@@ -445,6 +485,51 @@
     };
   }
 
+  function getCanvasScreenScale() {
+    const bounds = elements.planSvg.getBoundingClientRect();
+    const viewBox = elements.planSvg.viewBox.baseVal;
+    if (bounds.width === 0 || bounds.height === 0 || viewBox.width === 0 || viewBox.height === 0) return 1;
+    return Math.max(0.01, Math.min(bounds.width / viewBox.width, bounds.height / viewBox.height));
+  }
+
+  function createMeasurementLabel(start, end, scale, live = false) {
+    const measurement = segmentMeasurement(start, end);
+    if (measurement.length < 0.01) return null;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const normalLength = measurement.length;
+    const screenScale = getCanvasScreenScale();
+    const offset = (live ? 20 : 16) / (screenScale * scale);
+    const center = {
+      x: (start.x + end.x) / 2 - dy / normalLength * offset,
+      y: (start.y + end.y) / 2 + dx / normalLength * offset,
+    };
+    const labelWidth = Math.max(70, measurement.text.length * 6.4 + 14) / screenScale;
+    const label = svgElement("g", {
+      class: `measurement-label${live ? " is-live" : ""}`,
+      transform: `translate(${center.x * scale} ${center.y * scale})`,
+    });
+    label.append(svgElement("rect", {
+      x: -labelWidth / 2,
+      y: -11 / screenScale,
+      width: labelWidth,
+      height: 22 / screenScale,
+      rx: 5 / screenScale,
+    }));
+    const text = svgElement("text", { x: 0, y: 0 });
+    text.style.fontSize = `${12 / screenScale}px`;
+    text.textContent = measurement.text;
+    label.append(text);
+    return label;
+  }
+
+  function appendMeasurements(points, scale) {
+    for (let index = 0; index < points.length; index += 1) {
+      const label = createMeasurementLabel(points[index], points[(index + 1) % points.length], scale);
+      if (label) elements.measurementLayer.append(label);
+    }
+  }
+
   function appendDraftSegment(start, end, scale, live = false, closing = false) {
     const measurement = segmentMeasurement(start, end);
     if (measurement.length < 0.01) return;
@@ -455,105 +540,101 @@
       y2: end.y * scale,
       class: closing ? "draft-close-line" : "draft-line",
     }));
-
-    const dx = end.x - start.x;
-    const dy = end.y - start.y;
-    const normalLength = measurement.length;
-    const offset = live ? 0.18 : 0.12;
-    const center = {
-      x: (start.x + end.x) / 2 - dy / normalLength * offset,
-      y: (start.y + end.y) / 2 + dx / normalLength * offset,
-    };
-    const labelWidth = Math.max(70, measurement.text.length * 6.4 + 14);
-    const label = svgElement("g", {
-      class: `measurement-label${live ? " is-live" : ""}`,
-      transform: `translate(${center.x * scale} ${center.y * scale})`,
-    });
-    label.append(svgElement("rect", {
-      x: -labelWidth / 2,
-      y: -11,
-      width: labelWidth,
-      height: 22,
-      rx: 5,
-    }));
-    const text = svgElement("text", { x: 0, y: 0 });
-    text.textContent = measurement.text;
-    label.append(text);
-    elements.draftLayer.append(label);
-  }
-
-  function getStructurePreview(cursor) {
-    if (!structureDraft || structureDraft.phase !== "width" || !cursor) return null;
-    const start = structureDraft.start;
-    const end = structureDraft.end;
-    const axisLength = Math.hypot(end.x - start.x, end.y - start.y);
-    if (axisLength < 0.01) return null;
-
-    const axis = { x: (end.x - start.x) / axisLength, y: (end.y - start.y) / axisLength };
-    const perpendicular = { x: -axis.y, y: axis.x };
-    const signedWidth = (cursor.x - end.x) * perpendicular.x + (cursor.y - end.y) * perpendicular.y;
-    const side = signedWidth < 0 ? -1 : 1;
-    const width = Math.abs(signedWidth);
-    const sideVector = { x: perpendicular.x * side, y: perpendicular.y * side };
-    const farSideStart = { x: end.x + sideVector.x * width, y: end.y + sideVector.y * width };
-    const farSideEnd = { x: start.x + sideVector.x * width, y: start.y + sideVector.y * width };
-    const anchor = side < 0 ? farSideEnd : start;
-
-    return {
-      axisLength,
-      width,
-      angle: Math.atan2(axis.y, axis.x) * 180 / Math.PI,
-      anchor,
-      corners: [start, end, farSideStart, farSideEnd],
-    };
+    if (state.showMeasurements) {
+      const label = createMeasurementLabel(start, end, scale, live);
+      if (label) elements.draftLayer.append(label);
+    }
   }
 
   function renderDrawingDraft(scale) {
-    if (activeTool === "boundary") {
-      for (let index = 1; index < boundaryDraft.length; index += 1) {
-        appendDraftSegment(boundaryDraft[index - 1], boundaryDraft[index], scale);
+    if (activeTool === "select") return;
+    if (activeTool === "measure") {
+      if (measureDraft.length && cursorPoint) {
+        appendDraftSegment(measureDraft[0], cursorPoint, scale, true);
       }
-      if (boundaryDraft.length >= 3) {
-        appendDraftSegment(boundaryDraft[boundaryDraft.length - 1], boundaryDraft[0], scale, false, true);
-      }
-      if (boundaryDraft.length && cursorPoint) {
-        appendDraftSegment(boundaryDraft[boundaryDraft.length - 1], cursorPoint, scale, true);
-      }
-      for (const point of boundaryDraft) {
-        elements.draftLayer.append(svgElement("circle", {
-          cx: point.x * scale,
-          cy: point.y * scale,
-          r: 5,
-          class: "draft-vertex",
-        }));
-      }
+      return;
     }
+    const points = activeTool === "boundary" ? boundaryDraft : objectDraft;
+    if (!points.length) return;
 
-    if (activeTool !== "structure" || !structureDraft) return;
-    const start = structureDraft.start;
-    if (start) {
+    if (activeTool !== "boundary" && points.length >= 2 && cursorPoint) {
+      elements.draftLayer.append(svgElement("polygon", {
+        points: [...points, cursorPoint].map((point) => `${point.x * scale},${point.y * scale}`).join(" "),
+        class: `shape-preview ${activeTool}`,
+      }));
+    }
+    for (let index = 1; index < points.length; index += 1) {
+      appendDraftSegment(points[index - 1], points[index], scale);
+    }
+    if (points.length >= 3) {
+      appendDraftSegment(points[points.length - 1], points[0], scale, false, true);
+    }
+    if (cursorPoint) {
+      appendDraftSegment(points[points.length - 1], cursorPoint, scale, true);
+    }
+    for (const point of points) {
       elements.draftLayer.append(svgElement("circle", {
-        cx: start.x * scale,
-        cy: start.y * scale,
+        cx: point.x * scale,
+        cy: point.y * scale,
         r: 5,
         class: "draft-vertex",
       }));
     }
+  }
 
-    if (structureDraft.phase === "length" && start && cursorPoint) {
-      appendDraftSegment(start, cursorPoint, scale, true);
-      return;
-    }
+  function renderTransformHandles(item, scale) {
+    const group = svgElement("g", {
+      class: "transform-handles",
+      "data-id": item.id,
+    });
+    const screenScale = getCanvasScreenScale();
+    const corners = getItemLocalCorners(item.width, item.height);
+    corners.forEach((corner, index) => {
+      const point = getItemWorldPoint(item, corner);
+      group.append(svgElement("circle", {
+        cx: point.x * scale,
+        cy: point.y * scale,
+        r: 5 / screenScale,
+        class: `resize-handle resize-handle-${index}`,
+        "data-resize-handle": index,
+      }));
+    });
 
-    if (structureDraft.phase !== "width" || !cursorPoint) return;
-    const preview = getStructurePreview(cursorPoint);
-    if (!preview) return;
-    elements.draftLayer.append(svgElement("polygon", {
-      points: preview.corners.map((point) => `${point.x * scale},${point.y * scale}`).join(" "),
-      class: "structure-preview",
+    const topCenter = getItemWorldPoint(item, { x: item.width / 2, y: 0 });
+    const rotatePoint = getItemWorldPoint(item, {
+      x: item.width / 2,
+      y: -20 / (screenScale * scale),
+    });
+    group.append(svgElement("line", {
+      x1: topCenter.x * scale,
+      y1: topCenter.y * scale,
+      x2: rotatePoint.x * scale,
+      y2: rotatePoint.y * scale,
+      class: "rotate-connector",
     }));
-    appendDraftSegment(structureDraft.start, structureDraft.end, scale, true);
-    appendDraftSegment(preview.corners[1], preview.corners[2], scale, true);
+    group.append(svgElement("circle", {
+      cx: rotatePoint.x * scale,
+      cy: rotatePoint.y * scale,
+      r: 6 / screenScale,
+      class: "rotation-handle",
+      "data-rotate-handle": "",
+    }));
+    elements.handlesLayer.append(group);
+  }
+
+  function renderTapeMeasurement(scale) {
+    if (!tapeMeasurement) return;
+    elements.tapeLayer.append(svgElement("line", {
+      x1: tapeMeasurement.start.x * scale,
+      y1: tapeMeasurement.start.y * scale,
+      x2: tapeMeasurement.end.x * scale,
+      y2: tapeMeasurement.end.y * scale,
+      class: "tape-line",
+    }));
+    if (state.showMeasurements) {
+      const label = createMeasurementLabel(tapeMeasurement.start, tapeMeasurement.end, scale, true);
+      if (label) elements.tapeLayer.append(label);
+    }
   }
 
   function render() {
@@ -562,6 +643,9 @@
     elements.canvasBackground.setAttribute("fill", "url(#majorGrid)");
     elements.gardenLayer.replaceChildren();
     elements.objectsLayer.replaceChildren();
+    elements.measurementLayer.replaceChildren();
+    elements.tapeLayer.replaceChildren();
+    elements.handlesLayer.replaceChildren();
     elements.draftLayer.replaceChildren();
 
     if (state.boundary.length >= 3) {
@@ -604,33 +688,46 @@
       const width = item.width * scale;
       const height = item.height * scale;
       const rotation = item.rotation || 0;
+      const customPoints = Array.isArray(item.points);
       const radians = rotation * Math.PI / 180;
       const centerX = x + Math.cos(radians) * width / 2 - Math.sin(radians) * height / 2;
       const centerY = y + Math.sin(radians) * width / 2 + Math.cos(radians) * height / 2;
       const transform = `translate(${centerX} ${centerY}) rotate(${rotation}) translate(${-width / 2} ${-height / 2})`;
       group.setAttribute("transform", transform);
-      group.append(svgElement("rect", {
-        x: 0,
-        y: 0,
-        width,
-        height,
-        rx: item.kind === "bed" ? 5 : 2,
-        class: "object-shape",
-      }));
+      const shapePoints = customPoints
+        ? item.points.map((point) => `${point.x * scale},${point.y * scale}`).join(" ")
+        : "";
+      group.append(customPoints
+        ? svgElement("polygon", { points: shapePoints, class: "object-shape" })
+        : svgElement("rect", {
+          x: 0,
+          y: 0,
+          width,
+          height,
+          rx: item.kind === "bed" ? 5 : 2,
+          class: "object-shape",
+        }));
 
       if (item.kind === "bed") {
-        const inner = svgElement("rect", {
-          x: Math.min(7, width * 0.08),
-          y: Math.min(7, height * 0.1),
-          width: Math.max(0, width - Math.min(14, width * 0.16)),
-          height: Math.max(0, height - Math.min(14, height * 0.2)),
-          rx: 2,
-          fill: "url(#bedRows)",
-          opacity: 0.65,
-          class: "bed-pattern",
-        });
+        const inner = customPoints
+          ? svgElement("polygon", {
+            points: shapePoints,
+            fill: "url(#bedRows)",
+            opacity: 0.65,
+            class: "bed-pattern",
+          })
+          : svgElement("rect", {
+            x: Math.min(7, width * 0.08),
+            y: Math.min(7, height * 0.1),
+            width: Math.max(0, width - Math.min(14, width * 0.16)),
+            height: Math.max(0, height - Math.min(14, height * 0.2)),
+            rx: 2,
+            fill: "url(#bedRows)",
+            opacity: 0.65,
+            class: "bed-pattern",
+          });
         group.append(inner);
-      } else {
+      } else if (!customPoints) {
         group.append(svgElement("path", {
           d: `M${width * 0.12} ${height * 0.37} L${width / 2} ${height * 0.14} L${width * 0.88} ${height * 0.37} M${width * 0.2} ${height * 0.34} V${height * 0.49} H${width * 0.8} V${height * 0.34}`,
           fill: "none",
@@ -642,26 +739,40 @@
       }
 
       if (item.id === state.selectedId) {
-        group.append(svgElement("rect", {
-          x: -4,
-          y: -4,
-          width: width + 8,
-          height: height + 8,
-          rx: 6,
-          class: "selection-outline",
-        }));
+        group.append(customPoints
+          ? svgElement("polygon", { points: shapePoints, class: "selection-outline" })
+          : svgElement("rect", {
+            x: -4,
+            y: -4,
+            width: width + 8,
+            height: height + 8,
+            rx: 6,
+            class: "selection-outline",
+          }));
       }
 
+      const labelPoint = customPoints
+        ? getPolygonLabelPoint(item.points)
+        : { x: item.width / 2, y: item.height / 2 + (item.kind === "structure" ? item.height * 0.12 : 0) };
       const label = svgElement("text", {
-        x: width / 2,
-        y: height / 2 + (item.kind === "structure" ? height * 0.12 : 0),
+        x: labelPoint.x * scale,
+        y: labelPoint.y * scale,
         class: "object-label",
       });
+      label.style.fontSize = `${12 / getCanvasScreenScale()}px`;
       label.textContent = item.name;
       group.append(label);
       elements.objectsLayer.append(group);
     }
 
+    if (state.showMeasurements) {
+      if (state.boundary.length >= 3) appendMeasurements(state.boundary, scale);
+      for (const item of state.objects) appendMeasurements(getObjectCorners(item), scale);
+    }
+
+    const selected = state.objects.find((item) => item.id === state.selectedId);
+    if (selected && activeTool === "select") renderTransformHandles(selected, scale);
+    renderTapeMeasurement(scale);
     renderDrawingDraft(scale);
     elements.emptyCanvas.hidden = state.boundary.length > 0 ||
       state.objects.length > 0 ||
@@ -701,8 +812,9 @@
       elements.itemHeight.value = Number(metersToDisplay(selected.height).toFixed(1));
       elements.itemX.value = Number(metersToDisplay(selected.x).toFixed(1));
       elements.itemY.value = Number(metersToDisplay(selected.y).toFixed(1));
-      elements.positionNote.textContent = selected.kind === "structure" && selected.rotation
-        ? "Position refers to the top-left corner in the structure's rotated frame."
+      elements.itemRotation.value = Number((selected.rotation || 0).toFixed(1));
+      elements.positionNote.textContent = selected.rotation
+        ? "Position refers to the top-left corner in the item's rotated frame."
         : "Measured from the top-left corner of your plot.";
     } else if (selectedEdge) {
       const end = state.boundary[(selectedBoundaryIndex + 1) % state.boundary.length];
@@ -721,56 +833,55 @@
     elements.snapToggle.setAttribute("aria-pressed", String(state.snapEnabled));
     elements.snapStepLabel.textContent = state.units === "imperial" ? "4 in" : "10 cm";
     elements.snapToggle.title = `Snap to a ${state.units === "imperial" ? "4 inch" : "10 cm"} grid and nearby plan corners; hold Alt to bypass`;
-    const drawing = activeTool === "boundary" || activeTool === "structure";
+    elements.measurementToggle.classList.toggle("is-active", state.showMeasurements);
+    elements.measurementToggle.setAttribute("aria-pressed", String(state.showMeasurements));
+    elements.measurementToggle.title = `${state.showMeasurements ? "Hide" : "Show"} measurement labels`;
+    const drawing = activeTool !== "select";
+    const shapeDrawing = activeTool === "boundary" || activeTool === "bed" || activeTool === "structure";
+    const draftPoints = activeTool === "boundary" ? boundaryDraft : objectDraft;
     elements.drawingHint.hidden = !drawing;
-    elements.finishBoundaryButton.hidden = activeTool !== "boundary";
-    elements.finishBoundaryButton.disabled = boundaryDraft.length < 3;
-    elements.drawingInstruction.textContent = activeTool === "boundary"
-      ? "Click each corner of your plot"
-      : structureDraft?.phase === "width"
-        ? "Click to set the perpendicular width"
-        : structureDraft?.start
-          ? "Click to set the first edge length and angle"
-          : "Click the first corner of the structure";
+    elements.finishShapeButton.hidden = !shapeDrawing;
+    elements.finishShapeButton.disabled = draftPoints.length < 3;
+    elements.finishShapeButton.textContent = activeTool === "boundary" ? "Finish plot" : "Finish shape";
+    elements.cancelDrawingButton.textContent = activeTool === "measure" && tapeMeasurement ? "Clear" : "Cancel";
+    elements.drawingInstruction.textContent = activeTool === "measure"
+      ? measureDraft.length ? "Click the second point to measure distance" : "Click two points to measure distance"
+      : activeTool === "boundary"
+        ? "Click each corner of your plot; click the first corner to close"
+        : `Click each corner of the ${activeTool === "bed" ? "garden bed" : "structure"}; click the first corner to close`;
     const measurement = getLiveMeasurementText();
-    elements.measurementReadout.hidden = !measurement;
-    elements.measurementReadout.textContent = measurement;
+    elements.measurementReadout.hidden = !drawingError && (!state.showMeasurements || !measurement);
+    elements.measurementReadout.textContent = drawingError || (state.showMeasurements ? measurement : "");
+    elements.addBedButton.classList.toggle("is-drawing", activeTool === "bed");
+    elements.addBedButton.setAttribute("aria-pressed", String(activeTool === "bed"));
     elements.addStructureButton.classList.toggle("is-drawing", activeTool === "structure");
     elements.addStructureButton.setAttribute("aria-pressed", String(activeTool === "structure"));
     elements.zoomValue.textContent = `${Math.round(zoom * 100)}%`;
   }
 
   function getLiveMeasurementText() {
-    if (activeTool === "boundary" && boundaryDraft.length && cursorPoint) {
-      const measurement = segmentMeasurement(boundaryDraft[boundaryDraft.length - 1], cursorPoint);
-      return measurement.length >= 0.01 ? `Edge ${measurement.text}` : "";
+    if (activeTool === "select" || !cursorPoint) return "";
+    if (activeTool === "measure" && measureDraft.length) {
+      const measurement = segmentMeasurement(measureDraft[0], cursorPoint);
+      return measurement.length >= 0.01 ? `Distance ${measurement.text}` : "";
     }
-
-    if (activeTool !== "structure" || !structureDraft || !cursorPoint) return "";
-    if (structureDraft.phase === "length" && structureDraft.start) {
-      const measurement = segmentMeasurement(structureDraft.start, cursorPoint);
-      return measurement.length >= 0.01 ? `Width ${measurement.text}` : "";
-    }
-
-    const preview = getStructurePreview(cursorPoint);
-    if (!preview || preview.width < 0.01) return "";
-    const widthEnd = preview.corners[2];
-    const widthMeasurement = segmentMeasurement(preview.corners[1], widthEnd);
-    const lengthMeasurement = segmentMeasurement(structureDraft.start, structureDraft.end);
-    return `Width ${lengthMeasurement.text}  ·  Depth ${widthMeasurement.text}`;
+    const points = activeTool === "boundary" ? boundaryDraft : objectDraft;
+    if (!points.length) return "";
+    const measurement = segmentMeasurement(points[points.length - 1], cursorPoint);
+    return measurement.length >= 0.01 ? `Edge ${measurement.text}` : "";
   }
 
   function setTool(tool) {
     activeTool = tool;
     boundaryDraft = [];
+    objectDraft = [];
+    measureDraft = [];
     edgeEditError = "";
+    drawingError = "";
     if (tool !== "select") {
       state.selectedId = null;
       selectedBoundaryIndex = null;
     }
-    structureDraft = tool === "structure"
-      ? { phase: "length", start: null, end: null }
-      : null;
     cursorPoint = null;
     document.querySelectorAll(".tool-button").forEach((button) => {
       const active = button.dataset.tool === tool;
@@ -783,104 +894,106 @@
 
   function addObject(kind) {
     if (state.boundary.length < 3) return;
-    snapshot();
-    const isBed = kind === "bed";
-    const width = Math.max(0.2, Math.min(isBed ? 2 : 3, state.width * (isBed ? 0.35 : 0.45)));
-    const height = Math.max(0.2, Math.min(isBed ? 1.2 : 2, state.height * (isBed ? 0.35 : 0.45)));
-    const object = {
-      id: `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      kind,
-      name: isBed ? "Garden bed" : "Greenhouse",
-      x: Math.max(0, (state.width - width) / 2),
-      y: Math.max(0, (state.height - height) / 2),
-      width,
-      height,
-      rotation: 0,
-    };
-    if (state.objects.some((item) => item.name === object.name)) {
-      const count = state.objects.filter((item) => item.kind === kind).length + 1;
-      object.name = isBed ? `Garden bed ${count}` : `Structure ${count}`;
-    }
-    state.objects.push(object);
-    state.selectedId = object.id;
-    setTool("select");
-    render();
-    scheduleSave();
+    setTool(kind);
   }
 
-  function finishBoundary() {
-    if (boundaryDraft.length < 3) return;
-    snapshot();
-    state.boundary = boundaryDraft.map((point) => ({ ...point }));
-    boundaryDraft = [];
-    normalizePlotCoordinates();
-    setTool("select");
-    scheduleSave();
-  }
-
-  function placeStructure(point) {
-    const preview = getStructurePreview(point);
-    if (!preview || preview.axisLength < 0.2 || preview.width < 0.2) return;
-    snapshot();
-    const count = state.objects.filter((item) => item.kind === "structure").length;
-    state.objects.push({
-      id: `structure-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      kind: "structure",
-      name: count === 0 ? "Structure" : `Structure ${count + 1}`,
-      x: preview.anchor.x,
-      y: preview.anchor.y,
-      width: preview.axisLength,
-      height: preview.width,
-      rotation: preview.angle,
-    });
-    state.selectedId = state.objects[state.objects.length - 1].id;
-    structureDraft = null;
-    cursorPoint = null;
-    setTool("select");
-    render();
-    scheduleSave();
-  }
-
-  function handleDrawingClick(event) {
-    const svgPoint = getSvgPoint(event);
-    const rawPoint = { x: svgPoint.x / 100, y: svgPoint.y / 100 };
-    let point;
-
+  function finishDrawing() {
     if (activeTool === "boundary") {
-      const previous = boundaryDraft[boundaryDraft.length - 1] || null;
-      point = snapPoint(rawPoint, previous, event);
-      cursorPoint = point;
-      if (boundaryDraft.length >= 3 && Math.hypot(point.x - boundaryDraft[0].x, point.y - boundaryDraft[0].y) < 0.001) {
-        finishBoundary();
-        return;
-      }
-      if (previous && Math.hypot(point.x - previous.x, point.y - previous.y) < 0.01) return;
-      boundaryDraft.push(point);
+      if (boundaryDraft.length < 3) return;
+      snapshot();
+      state.boundary = boundaryDraft.map((point) => ({ ...point }));
+      boundaryDraft = [];
+      normalizePlotCoordinates();
+      setTool("select");
+      scheduleSave();
+      return;
+    }
+
+    if ((activeTool !== "bed" && activeTool !== "structure") || objectDraft.length < 3) return;
+    if (!isSimplePolygon(objectDraft)) {
+      drawingError = "Shape edges must not cross.";
+      render();
+      return;
+    }
+    if (objectDraft.some((point, index) =>
+      Math.hypot(point.x - objectDraft[(index + 1) % objectDraft.length].x,
+        point.y - objectDraft[(index + 1) % objectDraft.length].y) < 0.2
+    )) {
+      drawingError = "Each edge must be at least 0.2 m.";
       render();
       return;
     }
 
-    if (activeTool !== "structure" || !structureDraft) return;
-    if (!structureDraft.start) {
-      point = snapPoint(rawPoint, null, event);
-      structureDraft.start = point;
-    } else if (structureDraft.phase === "length") {
-      point = snapPoint(rawPoint, structureDraft.start, event);
-      if (Math.hypot(point.x - structureDraft.start.x, point.y - structureDraft.start.y) < 0.2) return;
-      structureDraft.end = point;
-      structureDraft.phase = "width";
-    } else {
-      point = snapStructureWidth(rawPoint, event);
-      placeStructure(point);
+    const bounds = getBoundaryBounds(objectDraft);
+    if (bounds.width < 0.2 || bounds.height < 0.2) {
+      drawingError = "The shape must be at least 0.2 m wide and long.";
+      render();
       return;
     }
+    const kind = activeTool;
+    const count = state.objects.filter((item) => item.kind === kind).length;
+    const baseName = kind === "bed" ? "Garden bed" : "Structure";
+    const name = count === 0 ? baseName : `${baseName} ${count + 1}`;
+    snapshot();
+    state.objects.push({
+      id: `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      kind,
+      name,
+      x: bounds.minX,
+      y: bounds.minY,
+      width: bounds.width,
+      height: bounds.height,
+      rotation: 0,
+      points: objectDraft.map((point) => ({
+        x: point.x - bounds.minX,
+        y: point.y - bounds.minY,
+      })),
+    });
+    state.selectedId = state.objects[state.objects.length - 1].id;
+    objectDraft = [];
+    setTool("select");
+    scheduleSave();
+  }
+
+  function handleDrawingClick(event) {
+    if (activeTool === "select") return;
+    const svgPoint = getSvgPoint(event);
+    const rawPoint = { x: svgPoint.x / 100, y: svgPoint.y / 100 };
+    if (activeTool === "measure") {
+      const point = snapPoint(rawPoint, measureDraft[0] || null, event);
+      drawingError = "";
+      if (!measureDraft.length) {
+        tapeMeasurement = null;
+        measureDraft = [point];
+        cursorPoint = point;
+      } else {
+        if (Math.hypot(point.x - measureDraft[0].x, point.y - measureDraft[0].y) < 0.01) return;
+        tapeMeasurement = { start: measureDraft[0], end: point };
+        measureDraft = [];
+        cursorPoint = null;
+      }
+      render();
+      return;
+    }
+
+    const points = activeTool === "boundary" ? boundaryDraft : objectDraft;
+    const previous = points[points.length - 1] || null;
+    const point = snapPoint(rawPoint, previous, event);
     cursorPoint = point;
+    drawingError = "";
+    if (points.length >= 3 && Math.hypot(point.x - points[0].x, point.y - points[0].y) < 0.001) {
+      finishDrawing();
+      return;
+    }
+    if (previous && Math.hypot(point.x - previous.x, point.y - previous.y) < 0.01) return;
+    points.push(point);
     render();
   }
 
   function clearPlan() {
     const hasPlanContent = state.boundary.length > 0 || state.objects.length > 0;
-    const hasDraft = activeTool !== "select" || boundaryDraft.length > 0 || structureDraft !== null;
+    const hasDraft = activeTool !== "select" || boundaryDraft.length > 0 ||
+      objectDraft.length > 0 || measureDraft.length > 0 || Boolean(tapeMeasurement);
     if (!hasPlanContent && !hasDraft) return;
     if (hasPlanContent &&
       !window.confirm("Clear the plot boundary and all placed items? Your plan name and units will stay.")) return;
@@ -892,8 +1005,11 @@
     state.selectedId = null;
     selectedBoundaryIndex = null;
     edgeEditError = "";
+    drawingError = "";
     boundaryDraft = [];
-    structureDraft = null;
+    objectDraft = [];
+    measureDraft = [];
+    tapeMeasurement = null;
     cursorPoint = null;
     panX = 0;
     panY = 0;
@@ -909,10 +1025,78 @@
     if (!Number.isFinite(number)) return;
     const next = convert ? displayToMeters(number) : number;
     if (selected[key] === next) return;
+    if (selected.points && (key === "width" || key === "height") &&
+      (next <= 0 || selected[key] <= 0)) return;
     snapshot();
+    if (selected.points && (key === "width" || key === "height")) {
+      const factor = next / selected[key];
+      selected.points = selected.points.map((point) => key === "width"
+        ? { x: point.x * factor, y: point.y }
+        : { x: point.x, y: point.y * factor });
+    }
+    if (key === "rotation") {
+      const center = getItemWorldPoint(selected, { x: selected.width / 2, y: selected.height / 2 });
+      const radians = next * Math.PI / 180;
+      selected.x = center.x - Math.cos(radians) * selected.width / 2 +
+        Math.sin(radians) * selected.height / 2;
+      selected.y = center.y - Math.sin(radians) * selected.width / 2 -
+        Math.cos(radians) * selected.height / 2;
+    }
     selected[key] = next;
     render();
     scheduleSave();
+  }
+
+  function updateResize(point) {
+    const selected = state.objects.find((item) => item.id === resizeState.id);
+    if (!selected) return;
+    const original = resizeState.original;
+    const dx = point.x - resizeState.anchor.x;
+    const dy = point.y - resizeState.anchor.y;
+    const radians = (original.rotation || 0) * Math.PI / 180;
+    const localX = Math.cos(radians) * dx + Math.sin(radians) * dy;
+    const localY = -Math.sin(radians) * dx + Math.cos(radians) * dy;
+    const handle = resizeState.handle;
+    const width = Math.max(0.2, localX * (handle === 0 || handle === 3 ? -1 : 1));
+    const height = Math.max(0.2, localY * (handle === 0 || handle === 1 ? -1 : 1));
+    const points = original.points?.map((vertex) => ({
+      x: vertex.x * width / original.width,
+      y: vertex.y * height / original.height,
+    }));
+    const resized = { ...original, x: 0, y: 0, width, height, points };
+    const anchorLocal = getItemLocalCorners(width, height)[(handle + 2) % 4];
+    const anchorOffset = getItemWorldPoint(resized, anchorLocal);
+    selected.width = width;
+    selected.height = height;
+    selected.x = resizeState.anchor.x - anchorOffset.x;
+    selected.y = resizeState.anchor.y - anchorOffset.y;
+    if (points) selected.points = points;
+  }
+
+  function updateRotation(point, event) {
+    const selected = state.objects.find((item) => item.id === rotateState.id);
+    if (!selected) return;
+    const angle = Math.atan2(point.y - rotateState.center.y, point.x - rotateState.center.x);
+    let delta = angle - rotateState.lastAngle;
+    if (delta > Math.PI) delta -= 2 * Math.PI;
+    if (delta < -Math.PI) delta += 2 * Math.PI;
+    rotateState.rotation += delta * 180 / Math.PI;
+    rotateState.lastAngle = angle;
+    const radians = rotateState.rotation * Math.PI / 180;
+    selected.rotation = rotateState.rotation;
+    selected.x = rotateState.center.x - Math.cos(radians) * selected.width / 2 +
+      Math.sin(radians) * selected.height / 2;
+    selected.y = rotateState.center.y - Math.sin(radians) * selected.width / 2 -
+      Math.cos(radians) * selected.height / 2;
+    if (event.shiftKey) {
+      const snappedRotation = Math.round(selected.rotation / 15) * 15;
+      const snappedRadians = snappedRotation * Math.PI / 180;
+      selected.rotation = snappedRotation;
+      selected.x = rotateState.center.x - Math.cos(snappedRadians) * selected.width / 2 +
+        Math.sin(snappedRadians) * selected.height / 2;
+      selected.y = rotateState.center.y - Math.sin(snappedRadians) * selected.width / 2 -
+        Math.cos(snappedRadians) * selected.height / 2;
+    }
   }
 
   function updateViewBox() {
@@ -930,7 +1114,7 @@
 
   function setZoom(value) {
     zoom = Math.min(2, Math.max(0.65, value));
-    updateViewBox();
+    render();
   }
 
   function setZoomAtPoint(value, event) {
@@ -947,11 +1131,11 @@
     const newHeight = state.height * 100 / zoom;
     panX = point.x - anchorX * newWidth - (state.width * 100 - newWidth) / 2;
     panY = point.y - anchorY * newHeight - (state.height * 100 - newHeight) / 2;
-    updateViewBox();
+    render();
   }
 
   function updateCanvasCursor() {
-    elements.planSvg.style.cursor = panState
+    elements.planSvg.style.cursor = panState || resizeState || rotateState
       ? "grabbing"
       : spacePressed
         ? "grab"
@@ -962,15 +1146,10 @@
     if (activeTool === "select") return;
     const svgPoint = getSvgPoint(event);
     const rawPoint = { x: svgPoint.x / 100, y: svgPoint.y / 100 };
-    if (activeTool === "boundary") {
-      cursorPoint = snapPoint(rawPoint, boundaryDraft[boundaryDraft.length - 1] || null, event);
-    } else if (structureDraft?.phase === "length" && structureDraft.start) {
-      cursorPoint = snapPoint(rawPoint, structureDraft.start, event);
-    } else if (structureDraft?.phase === "width") {
-      cursorPoint = snapStructureWidth(rawPoint, event);
-    } else {
-      cursorPoint = rawPoint;
-    }
+    const points = activeTool === "boundary" ? boundaryDraft
+      : activeTool === "measure" ? measureDraft
+        : objectDraft;
+    cursorPoint = snapPoint(rawPoint, points[points.length - 1] || null, event);
   }
 
   elements.canvasFrame.addEventListener("wheel", (event) => {
@@ -978,6 +1157,7 @@
     const delta = event.deltaY || event.deltaX;
     if (delta !== 0) setZoomAtPoint(zoom * Math.exp(-delta * 0.0005), event);
   }, { passive: false });
+  window.addEventListener("resize", render);
 
   document.querySelectorAll(".tool-button").forEach((button) => {
     button.addEventListener("click", () => setTool(button.dataset.tool));
@@ -985,8 +1165,13 @@
   elements.addBedButton.addEventListener("click", () => addObject("bed"));
   elements.addStructureButton.addEventListener("click", () => {
     if (state.boundary.length < 3) return;
-    state.selectedId = null;
-    setTool("structure");
+    addObject("structure");
+  });
+  elements.measurementToggle.addEventListener("click", () => {
+    snapshot();
+    state.showMeasurements = !state.showMeasurements;
+    render();
+    scheduleSave();
   });
   elements.snapToggle.addEventListener("click", () => {
     snapshot();
@@ -996,10 +1181,13 @@
   });
   document.querySelector("#clearButton").addEventListener("click", clearPlan);
   document.querySelector("#startBoundaryButton").addEventListener("click", () => setTool("boundary"));
-  elements.finishBoundaryButton.addEventListener("click", finishBoundary);
+  elements.finishShapeButton.addEventListener("click", finishDrawing);
   elements.cancelDrawingButton.addEventListener("click", () => {
     boundaryDraft = [];
-    structureDraft = null;
+    objectDraft = [];
+    measureDraft = [];
+    if (activeTool === "measure") tapeMeasurement = null;
+    drawingError = "";
     cursorPoint = null;
     setTool("select");
   });
@@ -1019,6 +1207,44 @@
       return;
     }
     if (activeTool !== "select") return;
+    const rotationHandle = event.target.closest("[data-rotate-handle]");
+    if (rotationHandle) {
+      const handleGroup = rotationHandle.closest("[data-id]");
+      const item = state.objects.find((candidate) => candidate.id === handleGroup?.getAttribute("data-id"));
+      if (!item) return;
+      const point = getSvgPoint(event);
+      const center = getItemWorldPoint(item, { x: item.width / 2, y: item.height / 2 });
+      rotateState = {
+        id: item.id,
+        center,
+        lastAngle: Math.atan2(point.y / 100 - center.y, point.x / 100 - center.x),
+        rotation: item.rotation || 0,
+        originalState: JSON.stringify(state),
+      };
+      elements.planSvg.setPointerCapture(event.pointerId);
+      updateCanvasCursor();
+      event.preventDefault();
+      return;
+    }
+    const resizeHandle = event.target.closest("[data-resize-handle]");
+    if (resizeHandle) {
+      const handleGroup = resizeHandle.closest("[data-id]");
+      const item = state.objects.find((candidate) => candidate.id === handleGroup?.getAttribute("data-id"));
+      if (!item) return;
+      const handle = Number(resizeHandle.getAttribute("data-resize-handle"));
+      const anchorLocal = getItemLocalCorners(item.width, item.height)[(handle + 2) % 4];
+      resizeState = {
+        id: item.id,
+        handle,
+        anchor: getItemWorldPoint(item, anchorLocal),
+        original: { ...item, points: item.points?.map((point) => ({ ...point })) },
+        originalState: JSON.stringify(state),
+      };
+      elements.planSvg.setPointerCapture(event.pointerId);
+      updateCanvasCursor();
+      event.preventDefault();
+      return;
+    }
     const edge = event.target.closest("[data-edge-index]");
     if (edge) {
       state.selectedId = null;
@@ -1074,6 +1300,18 @@
       render();
       return;
     }
+    if (resizeState) {
+      const point = getSvgPoint(event);
+      updateResize({ x: point.x / 100, y: point.y / 100 });
+      render();
+      return;
+    }
+    if (rotateState) {
+      const point = getSvgPoint(event);
+      updateRotation({ x: point.x / 100, y: point.y / 100 }, event);
+      render();
+      return;
+    }
     if (!dragState) {
       if (activeTool !== "select") {
         updateDrawingCursor(event);
@@ -1107,6 +1345,17 @@
       updateCanvasCursor();
       return;
     }
+    if (resizeState || rotateState) {
+      const originalState = resizeState?.originalState || rotateState.originalState;
+      const changed = JSON.stringify(state) !== originalState;
+      if (changed) pushSnapshot(originalState);
+      resizeState = null;
+      rotateState = null;
+      updateCanvasCursor();
+      render();
+      if (changed) scheduleSave();
+      return;
+    }
     if (!dragState) return;
     const selected = state.objects.find((item) => item.id === dragState.id);
     const moved = selected && (selected.x !== dragState.originalX || selected.y !== dragState.originalY);
@@ -1116,9 +1365,16 @@
     if (moved) scheduleSave();
   });
   elements.planSvg.addEventListener("pointercancel", () => {
+    if (resizeState || rotateState) {
+      const originalState = resizeState?.originalState || rotateState.originalState;
+      state = JSON.parse(originalState);
+    }
     panState = null;
     dragState = null;
+    resizeState = null;
+    rotateState = null;
     updateCanvasCursor();
+    render();
   });
 
   elements.planSvg.addEventListener("click", (event) => {
@@ -1126,7 +1382,7 @@
       suppressNextClick = false;
       return;
     }
-    if (activeTool === "boundary" || activeTool === "structure") handleDrawingClick(event);
+    if (activeTool !== "select") handleDrawingClick(event);
   });
 
   elements.itemName.addEventListener("change", () => {
@@ -1146,6 +1402,7 @@
   elements.itemHeight.addEventListener("change", () => updateSelected("height", elements.itemHeight.value, true));
   elements.itemX.addEventListener("change", () => updateSelected("x", elements.itemX.value, true));
   elements.itemY.addEventListener("change", () => updateSelected("y", elements.itemY.value, true));
+  elements.itemRotation.addEventListener("change", () => updateSelected("rotation", elements.itemRotation.value));
   elements.edgeLength.addEventListener("change", updateBoundaryEdge);
   elements.edgeAngle.addEventListener("change", updateBoundaryEdge);
   elements.edgeDetails.addEventListener("submit", (event) => event.preventDefault());
@@ -1226,10 +1483,27 @@
     background.setAttribute("y", "0");
     background.setAttribute("width", `${state.width * 100}`);
     background.setAttribute("height", `${state.height * 100}`);
+    copy.querySelectorAll(".measurement-label").forEach((label) => {
+      const text = label.querySelector("text");
+      const rect = label.querySelector("rect");
+      const labelWidth = Math.max(70, text.textContent.length * 6.4 + 14);
+      rect.setAttribute("x", `${-labelWidth / 2}`);
+      rect.setAttribute("y", "-11");
+      rect.setAttribute("width", `${labelWidth}`);
+      rect.setAttribute("height", "22");
+      rect.setAttribute("rx", "5");
+      text.style.removeProperty("font-size");
+    });
+    copy.querySelectorAll(".object-label").forEach((label) => {
+      label.style.removeProperty("font-size");
+    });
     const exportStyles = document.createElementNS(SVG_NS, "style");
     exportStyles.textContent = `
       .canvas-background { fill: url(#majorGrid); }
       .garden-fill { fill: #f4f6ed; stroke: #77916f; stroke-width: 3; }
+      .measurement-label rect { fill: #fff; stroke: #dbe5d8; stroke-width: 1; }
+      .measurement-label text { fill: #3f5940; font: 600 12px sans-serif; text-anchor: middle; dominant-baseline: middle; }
+      .measurement-label.is-live rect { fill: #f5faf2; stroke: #96b18f; }
       .object-group.bed .object-shape { fill: #e8ebd8; stroke: #9ca47d; stroke-width: 2; }
       .object-group.structure .object-shape { fill: #e2ece9; stroke: #8ca49c; stroke-width: 2; }
       .object-group .object-label { fill: #5d6758; font: 600 12px sans-serif; text-anchor: middle; dominant-baseline: middle; }
@@ -1252,10 +1526,13 @@
     state = defaultPlan();
     selectedBoundaryIndex = null;
     edgeEditError = "";
+    drawingError = "";
+    measureDraft = [];
+    tapeMeasurement = null;
     panX = 0;
     panY = 0;
     zoom = 1;
-    render();
+    setTool("select");
     scheduleSave();
   });
 
@@ -1268,9 +1545,12 @@
     }
     if (event.target.matches("input, select, textarea")) return;
     if (event.key.toLowerCase() === "v") setTool("select");
-    if (event.key === "Escape" && activeTool !== "select") {
+    if (event.key === "Escape" && (activeTool !== "select" || tapeMeasurement)) {
       boundaryDraft = [];
-      structureDraft = null;
+      objectDraft = [];
+      measureDraft = [];
+      tapeMeasurement = null;
+      drawingError = "";
       cursorPoint = null;
       setTool("select");
     }

@@ -70,6 +70,10 @@
                 <span class="tool-icon"><svg viewBox="0 0 20 20"><path d="m3 5 7-2 7 4-2 9-8 1-4-5z" /></svg></span>
                 <span><strong>Draw plot</strong><small>See edge lengths and angles as you draw</small></span>
               </button>
+              <button class="tool-button" data-tool="measure" type="button" aria-pressed="false">
+                <span class="tool-icon"><svg viewBox="0 0 20 20"><path d="M3 15 15 3m-9 5 2 2m1-5 2 2m1-5 2 2M2 16l2-2m10-10 2-2" /></svg></span>
+                <span><strong>Measure</strong><small>Check distance between two points</small></span>
+              </button>
             </div>
 
             <div class="divider"></div>
@@ -105,6 +109,10 @@
             </div>
             <div class="canvas-toolbar-actions">
               <span class="scale-label"><span class="scale-dot"></span> To scale</span>
+              <button class="measurement-toggle is-active" id="measurementToggle" type="button" aria-label="Toggle measurement labels" aria-pressed="true" title="Hide measurement labels">
+                <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 15 15 3M5 11l2 2m0-5 2 2m0-5 2 2M2 16l2-2m10-10 2-2" /></svg>
+                <span>Dims</span>
+              </button>
               <button class="snap-toggle is-active" id="snapToggle" type="button" aria-label="Toggle snapping" aria-pressed="true" title="Snap to a 10 cm grid and nearby plan corners; hold Alt to bypass">
                 <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 3h12v12H3zM3 9h12M9 3v12M6 6h.01M12 12h.01" /></svg>
                 <span>Snap</span><small id="snapStepLabel">10 cm</small>
@@ -124,7 +132,7 @@
               <span class="hint-step">1</span>
               <span id="drawingInstruction">Click around your plot to draw its outline</span>
               <span class="measurement-readout" id="measurementReadout" hidden></span>
-              <button id="finishBoundaryButton" class="button button-small" type="button" disabled>Finish boundary</button>
+              <button id="finishShapeButton" class="button button-small" type="button" disabled>Finish shape</button>
               <button id="cancelDrawingButton" class="text-button" type="button">Cancel</button>
             </div>
             <div class="canvas-frame" id="canvasFrame">
@@ -146,6 +154,9 @@
                 <rect id="canvasBackground" class="canvas-background" x="0" y="0" width="1200" height="800" />
                 <g id="gardenLayer"></g>
                 <g id="objectsLayer"></g>
+                <g id="measurementLayer"></g>
+                <g id="tapeLayer"></g>
+                <g id="handlesLayer"></g>
                 <g id="draftLayer"></g>
               </svg>
               <div class="canvas-empty-state" id="emptyCanvas" hidden>
@@ -212,6 +223,9 @@
                 <span class="input-wrap"><input id="itemY" type="number" step="0.1"><span class="input-unit">m</span></span>
               </label>
             </div>
+            <label class="field-label" for="itemRotation">Rotation
+              <span class="input-wrap"><input id="itemRotation" type="number" step="1"><span class="input-unit angle-unit">°</span></span>
+            </label>
             <p class="position-note" id="positionNote">Measured from the top-left corner of your plot.</p>
             <div class="detail-actions">
               <button class="button button-outline" id="duplicateButton" type="button">Duplicate</button>

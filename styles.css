@@ -140,6 +140,9 @@ kbd { margin-left: auto; padding: 2px 5px; border: 1px solid #e4e8df; border-rad
 .snap-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .snap-toggle small { color: #9ba596; font-size: 9px; }
 .snap-toggle.is-active { border-color: #dce8d7; background: #f2f6ef; color: #426d47; }
+.measurement-toggle { height: 28px; padding: 0 7px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 1px solid #e5e9e1; border-radius: 6px; background: white; color: #879183; font-size: 10px; cursor: pointer; }
+.measurement-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+.measurement-toggle.is-active { border-color: #dce8d7; background: #f2f6ef; color: #426d47; }
 .toolbar-separator, .footer-divider { height: 19px; width: 1px; background: #e2e6dd; margin: 0 4px; }
 .icon-button { width: 28px; height: 28px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #899385; font-size: 18px; cursor: pointer; }
 .icon-button:not(:disabled):hover { border-color: #e7ebe3; background: white; color: var(--green); }
@@ -173,12 +176,19 @@ kbd { margin-left: auto; padding: 2px 5px; border: 1px solid #e4e8df; border-rad
 .boundary-edge.selected .boundary-edge-line { stroke: #426d47; stroke-width: 3; }
 .draft-line { fill: none; stroke: #4c794e; stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
 .draft-close-line { fill: none; stroke: #8c9f84; stroke-width: 1.5; stroke-dasharray: 4 5; vector-effect: non-scaling-stroke; }
+.shape-preview { fill: rgb(226 236 233 / 45%); stroke: #6f9286; stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.shape-preview.bed { fill: rgb(232 235 216 / 50%); stroke: #9ca47d; }
 .structure-preview { fill: rgb(226 236 233 / 55%); stroke: #6f9286; stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
 .draft-vertex { fill: white; stroke: #4c794e; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .measurement-label { pointer-events: none; }
 .measurement-label rect { fill: #fff; stroke: #dbe5d8; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .measurement-label text { fill: #3f5940; font: 600 12px "DM Sans", sans-serif; text-anchor: middle; dominant-baseline: middle; }
 .measurement-label.is-live rect { fill: #f5faf2; stroke: #96b18f; }
+.resize-handle, .rotation-handle { fill: #fff; stroke: #426d47; stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: nwse-resize; }
+.resize-handle-1, .resize-handle-3 { cursor: nesw-resize; }
+.rotation-handle { fill: #426d47; cursor: grab; }
+.rotate-connector { stroke: #426d47; stroke-width: 1.2; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+.tape-line { fill: none; stroke: #c97b42; stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; pointer-events: none; }
 .object-group { cursor: grab; }
 .object-group:active { cursor: grabbing; }
 .object-shape { stroke-width: 2; vector-effect: non-scaling-stroke; }
@@ -304,6 +314,8 @@ kbd { margin-left: auto; padding: 2px 5px; border: 1px solid #e4e8df; border-rad
   .plan-toolbar { height: 58px; flex-basis: 58px; }
   .plan-title-label input { width: 150px; font-size: 14px; }
   .scale-label { display: none; }
+  .measurement-toggle { width: 28px; padding: 0; }
+  .measurement-toggle span { display: none; }
   .snap-toggle { width: 28px; padding: 0; justify-content: center; }
   .snap-toggle span, .snap-toggle small { display: none; }
   .toolbar-separator { margin: 0; }
