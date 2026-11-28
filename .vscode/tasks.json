@@ -1,0 +1,23 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Plotwise: start web server",
+      "type": "shell",
+      "command": "npm",
+      "args": ["start"],
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "plotwise-server",
+        "pattern": {
+          "regexp": "^$"
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^> python3 -m http\\.server 8000$",
+          "endsPattern": "^Serving HTTP on .* port 8000"
+        }
+      }
+    }
+  ]
+}

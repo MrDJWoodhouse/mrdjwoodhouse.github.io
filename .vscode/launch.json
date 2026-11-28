@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Plotwise: Open in Safari",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "open",
+      "runtimeArgs": ["-a", "Safari", "http://localhost:8000"],
+      "preLaunchTask": "Plotwise: start web server",
+      "noDebug": true
+    }
+  ]
+}

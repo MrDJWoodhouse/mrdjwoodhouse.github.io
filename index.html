@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f7f2">
+    <title>Plotwise — Garden planner</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Plotwise home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32"><path d="M7 25V14m9 11V8m9 17V12M4 25h24M7 14l4-4 4 4m0-6 4-4 4 4m0 4 4-4" /></svg>
+          </span>
+          <span>plotwise</span>
+        </a>
+        <div class="topbar-center">
+          <span class="plan-indicator"><span class="status-dot" id="saveStatusDot"></span><span id="saveStatusText">All changes saved</span></span>
+        </div>
+        <div class="topbar-actions">
+          <button class="button button-quiet" id="printButton" type="button">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 7V3h8v4M5 14H3V8h14v6h-2M6 12h8v5H6z" /></svg>
+            <span>Print</span>
+          </button>
+          <button class="button button-primary" id="exportButton" type="button">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m-3-3 3 3 3-3M4 13v4h12v-4" /></svg>
+            <span>Export plan</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <aside class="sidebar sidebar-left" aria-label="Plan tools">
+          <div class="sidebar-heading">
+            <span class="eyebrow">YOUR SPACE</span>
+            <h1>Garden plan</h1>
+          </div>
+
+          <section class="setup-section">
+            <div class="section-title-row">
+              <h2>Plan units</h2>
+              <span class="section-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20"><path d="M4 4h12v12H4zM4 8h3m-3 4h3m6-8v3m-4-3v3m4 6v3m-4-3v3m6-8h-3m3 4h-3" /></svg>
+              </span>
+            </div>
+            <label class="field-label units-field" for="unitSelect">Units
+              <span class="select-wrap">
+                <select id="unitSelect" aria-label="Measurement units">
+                  <option value="metric">Metric (m)</option>
+                  <option value="imperial">Imperial (ft)</option>
+                </select>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+              </span>
+            </label>
+          </section>
+
+          <section class="tools-section">
+            <div class="section-title-row">
+              <h2>Build your plot</h2>
+            </div>
+            <div class="tool-list" role="group" aria-label="Canvas tools">
+              <button class="tool-button is-active" data-tool="select" type="button" aria-pressed="true">
+                <span class="tool-icon"><svg viewBox="0 0 20 20"><path d="m5 3 10 8-5 .7-2.5 4.3L5 3z" /></svg></span>
+                <span><strong>Select</strong><small>Move and edit items</small></span>
+                <kbd>V</kbd>
+              </button>
+              <button class="tool-button" data-tool="boundary" type="button" aria-pressed="false">
+                <span class="tool-icon"><svg viewBox="0 0 20 20"><path d="m3 5 7-2 7 4-2 9-8 1-4-5z" /></svg></span>
+                <span><strong>Draw plot</strong><small>See edge lengths and angles as you draw</small></span>
+              </button>
+            </div>
+
+            <div class="divider"></div>
+            <p class="subsection-label">ADD TO PLAN</p>
+            <div class="add-list">
+              <button class="add-button" id="addBedButton" type="button" disabled>
+                <span class="add-icon bed-icon"><svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M6 7v6m4-6v6m4-6v6" /></svg></span>
+                <span><strong>Garden bed</strong><small>Raised bed or planting area</small></span>
+                <span class="plus">+</span>
+              </button>
+              <button class="add-button" id="addStructureButton" type="button" aria-pressed="false" disabled>
+                <span class="add-icon structure-icon"><svg viewBox="0 0 20 20"><path d="M3 9 10 4l7 5v7H3zM8 16v-5h4v5M3 9h14" /></svg></span>
+                <span><strong>Structure</strong><small>Draw a measured footprint</small></span>
+                <span class="plus">+</span>
+              </button>
+            </div>
+          </section>
+
+          <div class="sidebar-tip">
+            <span class="tip-icon" aria-hidden="true">✦</span>
+            <p><strong>A little tip</strong><br>Draw your plot outline first, then add beds and structures.</p>
+          </div>
+        </aside>
+
+        <section class="plan-area" aria-label="Garden design canvas">
+          <div class="plan-toolbar">
+            <div class="plan-title-wrap">
+              <span class="plan-kicker">MY GARDEN</span>
+              <label class="plan-title-label" for="planName">
+                <input id="planName" value="My garden" maxlength="48" aria-label="Plan name">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10.5 3.5 2 2M3 13l2.8-.6 7.3-7.3a1.4 1.4 0 0 0-2-2l-7.3 7.3L3 13z" /></svg>
+              </label>
+            </div>
+            <div class="canvas-toolbar-actions">
+              <span class="scale-label"><span class="scale-dot"></span> To scale</span>
+              <button class="snap-toggle is-active" id="snapToggle" type="button" aria-label="Toggle snapping" aria-pressed="true" title="Snap to a 10 cm grid and nearby plan corners; hold Alt to bypass">
+                <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 3h12v12H3zM3 9h12M9 3v12M6 6h.01M12 12h.01" /></svg>
+                <span>Snap</span><small id="snapStepLabel">10 cm</small>
+              </button>
+              <span class="toolbar-separator"></span>
+              <button class="icon-button" id="undoButton" type="button" aria-label="Undo last change" title="Undo">↶</button>
+              <button class="icon-button" id="redoButton" type="button" aria-label="Redo last change" title="Redo">↷</button>
+              <button class="button button-quiet clear-plan-button" id="clearButton" type="button" aria-label="Clear the plot boundary and all placed items" title="Clear the plan">
+                <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5h11m-9.5 0 .7 10h6.6L13 5M7 5V3h4v2m-3 3v4m2-4v4" /></svg>
+                <span>Clear</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="canvas-stage">
+            <div class="canvas-hint" id="drawingHint" hidden>
+              <span class="hint-step">1</span>
+              <span id="drawingInstruction">Click around your plot to draw its outline</span>
+              <span class="measurement-readout" id="measurementReadout" hidden></span>
+              <button id="finishBoundaryButton" class="button button-small" type="button" disabled>Finish boundary</button>
+              <button id="cancelDrawingButton" class="text-button" type="button">Cancel</button>
+            </div>
+            <div class="canvas-frame" id="canvasFrame">
+              <svg id="planSvg" role="application" tabindex="0" aria-label="Garden plan. Select and drag items, select a boundary edge to edit it, or focus the canvas and hold Space while dragging to pan.">
+                <defs>
+                  <pattern id="minorGrid" width="50" height="50" patternUnits="userSpaceOnUse">
+                    <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#e9e9df" stroke-width="1" />
+                  </pattern>
+                  <pattern id="majorGrid" width="100" height="100" patternUnits="userSpaceOnUse">
+                    <rect width="100" height="100" fill="url(#minorGrid)" />
+                    <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#dcddd1" stroke-width="1.2" />
+                  </pattern>
+                  <pattern id="bedRows" width="18" height="18" patternUnits="userSpaceOnUse">
+                    <path d="M9 0v18" stroke="#a9c49d" stroke-width="1.4" />
+                    <circle cx="9" cy="5" r="2" fill="#6d9667" />
+                    <circle cx="9" cy="14" r="2" fill="#6d9667" />
+                  </pattern>
+                </defs>
+                <rect id="canvasBackground" class="canvas-background" x="0" y="0" width="1200" height="800" />
+                <g id="gardenLayer"></g>
+                <g id="objectsLayer"></g>
+                <g id="draftLayer"></g>
+              </svg>
+              <div class="canvas-empty-state" id="emptyCanvas" hidden>
+                <strong>Draw your plot to begin</strong>
+                <span>Click each corner; the grid continues as you pan and zoom.</span>
+                <button class="text-button" id="startBoundaryButton" type="button">Draw plot outline</button>
+              </div>
+              <div class="compass" aria-label="North">
+                <span>N</span><svg viewBox="0 0 24 30" aria-hidden="true"><path d="M12 2 20 27l-8-5-8 5z" /></svg>
+              </div>
+            </div>
+            <div class="canvas-footer">
+              <div class="canvas-legend"><span class="legend-swatch"></span> Garden boundary <span class="legend-line"></span> 1 m grid</div>
+              <span class="canvas-navigation-hint">Scroll to zoom · Space-drag to pan</span>
+              <div class="zoom-controls">
+                <button class="zoom-button" id="zoomOutButton" type="button" aria-label="Zoom out">−</button>
+                <span id="zoomValue">100%</span>
+                <button class="zoom-button" id="zoomInButton" type="button" aria-label="Zoom in">+</button>
+                <span class="footer-divider"></span>
+                <button class="fit-button" id="fitButton" type="button">Fit</button>
+              </div>
+            </div>
+          </div>
+          <div class="statusbar"><span><span class="status-dot"></span><span id="saveMessage">Plan saved in this browser</span></span><span id="coordinates">Select an item to see its position</span></div>
+        </section>
+
+        <aside class="sidebar sidebar-right" aria-label="Selected item details">
+          <div class="detail-heading">
+            <div>
+              <span class="eyebrow">PLAN DETAILS</span>
+              <h2 id="detailTitle">Your plot</h2>
+            </div>
+            <span class="detail-badge" id="detailBadge">PLAN</span>
+          </div>
+          <div id="emptyDetails" class="empty-details">
+            <div class="empty-illustration" aria-hidden="true">
+              <svg viewBox="0 0 120 100"><path class="ill-ground" d="M14 75h92" /><path class="ill-bed" d="M29 70V50h62v20" /><path class="ill-soil" d="M33 51h54" /><path class="ill-plant" d="M60 51V24m0 12c-12 0-18-8-18-16 11 0 18 5 18 16Zm0-7c0-11 7-17 17-17 0 11-7 17-17 17Z" /><path class="ill-leaves" d="M47 70v-9m13 9V57m13 13v-9m13 9V56" /></svg>
+            </div>
+            <h3>Make it yours</h3>
+            <p>Select an item or boundary edge on your plan to edit its details.</p>
+            <div class="plan-summary">
+              <div><span>Plot width</span><strong id="summaryWidth">Not drawn</strong></div>
+              <div><span>Plot length</span><strong id="summaryHeight">Not drawn</strong></div>
+              <div><span>Items on plan</span><strong id="summaryItems">0</strong></div>
+            </div>
+          </div>
+          <form id="itemDetails" class="item-details" hidden>
+            <label class="field-label" for="itemName">Name
+              <input id="itemName" class="text-input" maxlength="36">
+            </label>
+            <div class="dimension-fields">
+              <label class="field-label" for="itemWidth">Width <span class="unit-label item-unit">(m)</span>
+                <span class="input-wrap"><input id="itemWidth" type="number" min="0.2" max="100" step="0.1"><span class="input-unit">m</span></span>
+              </label>
+              <label class="field-label" for="itemHeight">Length <span class="unit-label item-unit">(m)</span>
+                <span class="input-wrap"><input id="itemHeight" type="number" min="0.2" max="100" step="0.1"><span class="input-unit">m</span></span>
+              </label>
+            </div>
+            <div class="dimension-fields position-fields">
+              <label class="field-label" for="itemX">Position X <span class="unit-label item-unit">(m)</span>
+                <span class="input-wrap"><input id="itemX" type="number" step="0.1"><span class="input-unit">m</span></span>
+              </label>
+              <label class="field-label" for="itemY">Position Y <span class="unit-label item-unit">(m)</span>
+                <span class="input-wrap"><input id="itemY" type="number" step="0.1"><span class="input-unit">m</span></span>
+              </label>
+            </div>
+            <p class="position-note" id="positionNote">Measured from the top-left corner of your plot.</p>
+            <div class="detail-actions">
+              <button class="button button-outline" id="duplicateButton" type="button">Duplicate</button>
+              <button class="button button-danger" id="deleteButton" type="button" aria-label="Delete selected item">
+                <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 5h10m-9 0 .6 10h6.8L13 5M7 5V3h4v2m-3 3v4m2-4v4" /></svg>
+                Delete
+              </button>
+            </div>
+          </form>
+          <form id="edgeDetails" class="edge-details" hidden>
+            <div class="edge-edit-fields">
+              <label class="field-label" for="edgeLength">Length <span class="unit-label item-unit">(m)</span>
+                <span class="input-wrap"><input id="edgeLength" type="number" min="0" step="0.01"><span class="input-unit">m</span></span>
+              </label>
+              <label class="field-label" for="edgeAngle">Angle
+                <span class="input-wrap"><input id="edgeAngle" type="number" min="0" max="360" step="0.1"><span class="input-unit angle-unit">°</span></span>
+              </label>
+            </div>
+            <p class="position-note">Angle is counterclockwise from horizontal. Changing an edge moves following corners to keep the boundary connected.</p>
+            <p class="edge-edit-error" id="edgeEditError" role="alert" hidden></p>
+          </form>
+          <div class="right-sidebar-bottom">
+            <div class="save-note"><span class="save-check">✓</span><span><strong>Saved automatically</strong><small>Your plan stays on this device.</small></span></div>
+            <button class="new-plan-button" id="newPlanButton" type="button"><span>＋</span> Start a fresh plan</button>
+          </div>
+        </aside>
+      </main>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
