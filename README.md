@@ -17,7 +17,7 @@ npm start
 Then open <http://localhost:8000>.
 
 The server script uses Python's built-in HTTP server; it does not install project dependencies.
-On the hosted site, the header shows the latest site-source commit ID and links to that commit on GitHub. Local runs are labeled **local build**.
+The header displays a UTC date/time version ID. Use the `update-plotwise-version` skill to refresh it.
 
 ## Using the planner
 

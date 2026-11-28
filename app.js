@@ -80,7 +80,6 @@
     saveStatusText: document.querySelector("#saveStatusText"),
     saveStatusDot: document.querySelector("#saveStatusDot"),
     saveMessage: document.querySelector("#saveMessage"),
-    buildInfo: document.querySelector("#buildInfo"),
   };
 
   let state = loadPlan();
@@ -107,39 +106,6 @@
   let undoStack = [];
   let redoStack = [];
   let saveTimer;
-
-  async function loadBuildInfo() {
-    if (window.location.hostname !== "mrdjwoodhouse.github.io") {
-      elements.buildInfo.textContent = "local build";
-      elements.buildInfo.removeAttribute("href");
-      elements.buildInfo.title = "Local copy; no deployed commit ID.";
-      return;
-    }
-
-    try {
-      const response = await fetch(
-        "https://api.github.com/repos/MrDJWoodhouse/mrdjwoodhouse.github.io/commits?per_page=1",
-        { headers: { Accept: "application/vnd.github+json" } }
-      );
-      if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}.`);
-
-      const commits = await response.json();
-      const commit = Array.isArray(commits) ? commits[0]?.sha : null;
-      if (typeof commit !== "string" || !/^[a-f0-9]{40}$/i.test(commit)) {
-        throw new Error("GitHub returned an invalid commit ID.");
-      }
-
-      elements.buildInfo.textContent = `commit ${commit.slice(0, 7)}`;
-      elements.buildInfo.href = `https://github.com/MrDJWoodhouse/mrdjwoodhouse.github.io/commit/${commit}`;
-      elements.buildInfo.title = `Latest site-source commit: ${commit}`;
-      elements.buildInfo.setAttribute("aria-label", `View latest site-source commit ${commit}`);
-    } catch (error) {
-      console.error("Could not load the latest site commit ID.", error);
-      elements.buildInfo.textContent = "commit unavailable";
-      elements.buildInfo.removeAttribute("href");
-      elements.buildInfo.title = "Could not load the commit ID from GitHub.";
-    }
-  }
 
   function isStarterBoundary(boundary, width, height) {
     return Array.isArray(boundary) &&
@@ -1815,7 +1781,6 @@
   });
 
   if (state.boundary.length >= 3) normalizePlotCoordinates();
-  loadBuildInfo();
   render();
   updateHistoryButtons();
 })();

@@ -59,8 +59,7 @@ button { color: inherit; }
 }
 
 .brand-group { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
-.build-info { color: #788176; font: 500 9px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0; white-space: nowrap; text-decoration: none; }
-.build-info:hover { color: var(--green); text-decoration: underline; }
+.version-id { color: #788176; font: 500 9px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0; white-space: nowrap; }
 .brand-mark { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 9px; background: #e9f1e7; }
 .brand-mark svg { width: 21px; fill: none; stroke: var(--green); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .topbar-center { position: absolute; left: 50%; transform: translateX(-50%); }
@@ -294,7 +293,7 @@ kbd { margin-left: auto; padding: 2px 5px; border: 1px solid #e4e8df; border-rad
   .topbar { height: 58px; padding: 0 14px; }
   .brand { font-size: 18px; }
   .brand-group { gap: 7px; }
-  .build-info { font-size: 8px; }
+  .version-id { font-size: 8px; }
   .brand-mark { width: 28px; height: 28px; }
   .topbar-center { display: none; }
   .button { height: 34px; padding: 0 9px; }
